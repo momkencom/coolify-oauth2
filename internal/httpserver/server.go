@@ -329,7 +329,8 @@ func New(cfg config.Config, deps Dependencies) *http.Server {
 		Handler:           securityHeaders(mux),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
-		// MCP Streamable HTTP may keep SSE responses open; request contexts and the\n\t\t// upstream client timeout own stream termination.\n\t\tWriteTimeout:      0,
+		// Bound long-running MCP SSE responses while allowing normal streaming.
+		WriteTimeout:      2 * time.Minute,
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    1 << 20,
 	}
