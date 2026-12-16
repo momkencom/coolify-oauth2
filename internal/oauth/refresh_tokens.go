@@ -65,7 +65,7 @@ func (r *Registry) IssueTokenPair(ctx context.Context, authorization store.Autho
 
 // RotateRefreshToken rotates one opaque refresh token. A concurrent or later
 // replay is handled by storage as a family-wide revocation.
-func (r *Registry) RotateRefreshToken(ctx context.Context, plain string) (IssuedTokenPair, error) {
+func (r *Registry) RotateRefreshToken(ctx context.Context, plain, clientID string) (IssuedTokenPair, error) {
 	if plain == "" || len(plain) > 256 || strings.ContainsAny(plain, "\r\n ") {
 		return IssuedTokenPair{}, store.ErrRefreshTokenInvalid
 	}
@@ -76,6 +76,9 @@ func (r *Registry) RotateRefreshToken(ctx context.Context, plain string) (Issued
 	oldHash := sha256.Sum256([]byte(plain))
 	current, err := storage.LookupRefreshToken(ctx, oldHash[:])
 	if err != nil { return IssuedTokenPair{}, err }
+	if strings.TrimSpace(clientID) == "" || current.ClientID != clientID {
+		return IssuedTokenPair{}, store.ErrRefreshTokenInvalid
+	}
 	now := r.now().UTC()
 	if !now.Before(current.ExpiresAt) || !now.Before(current.FamilyExpiresAt) {
 		return IssuedTokenPair{}, store.ErrRefreshTokenInvalid
