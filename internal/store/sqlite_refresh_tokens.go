@@ -220,7 +220,12 @@ func (s *SQLite) RotateRefreshToken(ctx context.Context, oldHash []byte, access 
 		return fmt.Errorf("consume old refresh token: %w", err)
 	}
 	affected, err := result.RowsAffected()
-	if err != nil || affected != 1 {
+	if err != nil {
+		return fmt.Errorf("confirm refresh-token consumption: %w", err)
+	}
+	if affected != 1 {
+		if err := revokeRefreshFamily(ctx, tx, current.FamilyID); err != nil { return err }
+		if err := tx.Commit(); err != nil { return fmt.Errorf("commit concurrent refresh replay revocation: %w", err) }
 		return ErrRefreshTokenReuse
 	}
 	if err := insertRefreshToken(ctx, tx, replacement); err != nil {
@@ -237,6 +242,31 @@ func (s *SQLite) RotateRefreshToken(ctx context.Context, oldHash []byte, access 
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit refresh-token rotation: %w", err)
 	}
+	return nil
+}
+
+// DeleteExpiredRefreshTokenFamilies removes expired families and their
+// associated access tokens while retaining consumed token hashes until the
+// absolute family expiry has passed.
+func (s *SQLite) DeleteExpiredRefreshTokenFamilies(ctx context.Context, now time.Time) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil { return fmt.Errorf("begin expired refresh-family cleanup: %w", err) }
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.QueryContext(ctx,
+		"SELECT DISTINCT family_id FROM oauth_refresh_tokens WHERE family_expires_at <= ?", now.UTC().Unix())
+	if err != nil { return fmt.Errorf("query expired refresh-token families: %w", err) }
+	var families []string
+	for rows.Next() {
+		var familyID string
+		if err := rows.Scan(&familyID); err != nil { _ = rows.Close(); return fmt.Errorf("read expired refresh-token family: %w", err) }
+		families = append(families, familyID)
+	}
+	if err := rows.Err(); err != nil { _ = rows.Close(); return fmt.Errorf("iterate expired refresh-token families: %w", err) }
+	if err := rows.Close(); err != nil { return fmt.Errorf("close expired refresh-token family rows: %w", err) }
+	for _, familyID := range families {
+		if err := revokeRefreshFamily(ctx, tx, familyID); err != nil { return err }
+	}
+	if err := tx.Commit(); err != nil { return fmt.Errorf("commit expired refresh-family cleanup: %w", err) }
 	return nil
 }
 
