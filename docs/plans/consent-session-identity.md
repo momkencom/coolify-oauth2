@@ -10,16 +10,19 @@ A pseudonymous principal ID is derived with HMAC-SHA-256, using the 32-byte gate
 
 - `internal/identity.PrincipalID` derives the pseudonymous principal identifier.
 - Tests cover deterministic derivation, separation across tokens and keys, and invalid inputs.
+- SQLite persists only SHA-256 digests of opaque browser session IDs and CSRF tokens, with user binding and expiry.
+- `internal/session.Manager` creates random 256-bit session/CSRF secrets, validates expiry and CSRF in constant time, supports logout, and removes expired records.
+- Gateway startup initializes the session manager and performs bounded one-time expired-session cleanup.
 - The design document records the browser session requirements: opaque server-side session IDs, Secure/HttpOnly/SameSite cookies, bounded expiry, CSRF protection, explicit consent, and OAuth code binding.
 
 ## Not yet implemented
 
-- Server-side browser session persistence and expiry.
-- Consent form and CSRF validation.
+- HTTP connect/login flow and browser cookie issuance.
+- Consent form bound to an actual validated OAuth authorization request.
 - OAuth authorization-code persistence and one-time consumption.
 - OAuth token and revocation endpoints.
 - CIMD/DCR and MCP proxy integration.
 
 ## Verification limitation
 
-The GitHub repository was updated through the connected GitHub integration. A local clone/test attempt could not resolve github.com from the execution environment, and no Actions run was returned for the new commit. The Go tests have therefore **not been executed or verified** in this milestone.
+The GitHub repository was updated through the connected GitHub integration. A local clone/test attempt could not resolve github.com from the execution environment, and no Actions run was returned for the new commit. The Go tests have therefore **not been executed or verified** in this milestone. The session tests are authored but likewise unexecuted.
