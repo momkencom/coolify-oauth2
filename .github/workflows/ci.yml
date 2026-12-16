@@ -20,16 +20,15 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Verify formatting
-        run: |
-          gofmt -w .
-          test -z "$(gofmt -l .)"
+      - name: Format Go sources
+        run: gofmt -w .
       - name: Verify module metadata
-        run: |
-          go mod tidy
+        run: go mod tidy
       - name: Vet
         run: go vet ./...
       - name: Test with race detector
         run: go test -race ./...
       - name: Build gateway
         run: go build ./cmd/gateway
+      - name: Build container image
+        run: docker build --tag momken-coolify-oauth2:ci .
