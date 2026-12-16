@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/momkencom/coolify-oauth2/internal/config"
+	"github.com/momkencom/coolify-oauth2/internal/coolify"
 	"github.com/momkencom/coolify-oauth2/internal/credentials"
 	"github.com/momkencom/coolify-oauth2/internal/httpserver"
 	"github.com/momkencom/coolify-oauth2/internal/store"
@@ -34,7 +35,7 @@ func main() {
 		}
 	}()
 
-	credentialService, err := credentials.New(db, cfg.EncryptionKey)
+	credentialService, err := credentials.New(db, cfg.EncryptionKey, coolify.NewValidator())
 	if err != nil {
 		log.Printf("credential service initialization failed: %v", err)
 		os.Exit(1)
