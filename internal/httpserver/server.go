@@ -3,12 +3,14 @@ package httpserver
 import (
 	"crypto/rand"
 	"crypto/subtle"
+	"encoding/json"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"html"
 	"io"
 	"net/http"
+	"mime"
 	"net/url"
 	"strings"
 	"time"
@@ -252,6 +254,58 @@ func New(cfg config.Config, deps Dependencies) *http.Server {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Pragma", "no-cache")
 		http.Redirect(w, r, redirect.String(), http.StatusSeeOther)
+	})
+
+
+	mux.HandleFunc("POST /oauth/token", func(w http.ResponseWriter, r *http.Request) {
+		if deps.OAuth == nil {
+			http.Error(w, "OAuth token endpoint is unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		mediaType, _, mediaErr := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if mediaErr != nil || mediaType != "application/x-www-form-urlencoded" {
+			http.Error(w, "token requests must use application/x-www-form-urlencoded", http.StatusUnsupportedMediaType)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, "invalid token request", http.StatusBadRequest)
+			return
+		}
+		grantType, grantOK := singleFormValue(r.PostForm, "grant_type")
+		code, codeOK := singleFormValue(r.PostForm, "code")
+		clientID, clientOK := singleFormValue(r.PostForm, "client_id")
+		redirectURI, redirectOK := singleFormValue(r.PostForm, "redirect_uri")
+		verifier, verifierOK := singleFormValue(r.PostForm, "code_verifier")
+		if !grantOK || grantType != "authorization_code" || !codeOK ||
+			!clientOK || !redirectOK || !verifierOK {
+			http.Error(w, "invalid authorization_code token request", http.StatusBadRequest)
+			return
+		}
+		// All provisioned clients are public clients in this milestone. PKCE
+		// is mandatory and client secrets are neither accepted nor required.
+		authorization, err := deps.OAuth.ExchangeCode(r.Context(), code, clientID, redirectURI, verifier)
+		if err != nil {
+			http.Error(w, "invalid_grant", http.StatusBadRequest)
+			return
+		}
+		issued, err := deps.OAuth.IssueAccessToken(r.Context(), authorization)
+		if err != nil {
+			http.Error(w, "unable to issue access token", http.StatusInternalServerError)
+			return
+		}
+		expiresIn := int64(time.Until(issued.ExpiresAt).Seconds())
+		if expiresIn < 1 { expiresIn = 1 }
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Pragma", "no-cache")
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(struct {
+			AccessToken string `json:"access_token"`
+			TokenType   string `json:"token_type"`
+			ExpiresIn   int64  `json:"expires_in"`
+			Scope       string `json:"scope,omitempty"`
+		}{AccessToken: issued.Token, TokenType: "Bearer", ExpiresIn: expiresIn, Scope: authorization.Scope})
 	})
 
 	return &http.Server{
