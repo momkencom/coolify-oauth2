@@ -64,10 +64,14 @@ func OpenSQLite(path string) (*SQLite, error) {
 if err := initializeOAuthSchema(ctx, db); err != nil {
 		return fail(err)
 	}
+	storage := &SQLite{db: db}
+	if err := storage.ensureAccessTokenSchema(ctx); err != nil {
+		return fail(err)
+	}
 	if path != ":memory:" {
 		if err := os.Chmod(path, 0o600); err != nil { return fail(fmt.Errorf("secure SQLite database permissions: %w", err)) }
 	}
-	return &SQLite{db: db}, nil
+	return storage, nil
 }
 
 func (s *SQLite) Ping(ctx context.Context) error { return s.db.PingContext(ctx) }

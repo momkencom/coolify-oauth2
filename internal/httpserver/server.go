@@ -38,10 +38,18 @@ type Dependencies struct {
 	Credentials *credentials.Service
 	Sessions    *session.Manager
 	OAuth       *oauth.Registry
+	MCPProxy    http.Handler
 }
 
 func New(cfg config.Config, deps Dependencies) *http.Server {
 	mux := http.NewServeMux()
+	mux.Handle("/mcp", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if deps.MCPProxy == nil {
+			http.Error(w, "MCP proxy is unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		deps.MCPProxy.ServeHTTP(w, r)
+	}))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
@@ -321,7 +329,8 @@ func New(cfg config.Config, deps Dependencies) *http.Server {
 		Handler:           securityHeaders(mux),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      30 * time.Second,
+		// Bound long-running MCP SSE responses while allowing normal streaming.
+		WriteTimeout:      2 * time.Minute,
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    1 << 20,
 	}
