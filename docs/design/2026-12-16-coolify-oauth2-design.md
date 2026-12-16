@@ -20,6 +20,16 @@ Provide ChatGPT and other compatible MCP clients with OAuth 2.1 access to the of
 - Support token revocation, disconnect, credential deletion, safe operational logging, and health/readiness endpoints.
 - Deploy as a standalone Go service with Docker support and CI.
 
+## Identity and consent session model
+
+The gateway does not have an independent Momken account/login provider in v1. A browser consent session is therefore established only after the user proves possession of a valid personal Coolify API token by validating it against the fixed Main Coolify MCP endpoint.
+
+The gateway derives a stable pseudonymous principal identifier as HMAC-SHA-256 over the validated token, using the gateway's 32-byte key and a versioned, domain-separated context. The raw token is never used as a subject, cookie, URL parameter, log field, or database key. The same token maps to the same principal; a rotated token maps to a new principal and requires reconnecting/re-authorizing. This is proof-of-possession identity, not a claim about a human's name or email.
+
+Browser sessions must use cryptographically random opaque identifiers stored server-side, Secure, HttpOnly, SameSite=Lax cookies, bounded expiry, and CSRF protection for state-changing form submissions. OAuth authorization codes bind to the resulting principal, client, exact redirect URI, S256 PKCE challenge, state, and short expiry. Consent must be explicit before an authorization code is issued.
+
+The browser session must not be created from an unvalidated token, client-supplied principal ID, query parameter, or MCP request. Disconnect/revocation must invalidate the associated session/grants and remove the encrypted upstream credential. The design must disclose that changing the Coolify token creates a new gateway identity unless a separate account-linking system is added later.
+
 ## Non-goals
 
 - Reimplementing or forking Coolify MCP tools.
@@ -27,12 +37,6 @@ Provide ChatGPT and other compatible MCP clients with OAuth 2.1 access to the of
 - Automatically deploying or modifying Coolify resources.
 - Replacing the existing `mcp.momken.com` service as part of the initial implementation.
 - Multi-region/high-availability coordination in v1.
-
-## Approaches considered
-
-1. **Reimplement Coolify MCP in Go:** rejected because it duplicates the official server and risks behavior and permission drift.
-2. **Go OAuth gateway/proxy to official Coolify MCP:** selected. It is the smallest integration boundary and preserves Coolify's own tool registration, team scoping, and token abilities.
-3. **Extend Coolify's Laravel OAuth implementation:** rejected for v1 because it couples the project to a Coolify fork and its release lifecycle.
 
 ## Architecture
 
