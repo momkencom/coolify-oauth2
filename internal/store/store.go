@@ -24,27 +24,37 @@ type OAuthClient struct {
 }
 
 // PendingAuthorization is a validated request bound to one authenticated
-// principal. RequestHash is a SHA-256 digest of an opaque browser-visible ID.
+// principal. RequestHash is a SHA-256 digest of an opaque random ID.
 type PendingAuthorization struct {
-	RequestHash  []byte
-	UserID       string
-	ClientID     string
-	RedirectURI  string
-	State        string
+	RequestHash   []byte
+	UserID        string
+	ClientID      string
+	RedirectURI   string
+	State         string
 	PKCEChallenge string
-	Scope        string
-	ExpiresAt    time.Time
+	Scope         string
+	ExpiresAt     time.Time
 }
 
 // AuthorizationCode stores only a digest of a short-lived one-time code.
 type AuthorizationCode struct {
-	CodeHash []byte
-	UserID string
-	ClientID string
-	RedirectURI string
+	CodeHash      []byte
+	UserID        string
+	ClientID      string
+	RedirectURI   string
 	PKCEChallenge string
-	Scope string
+	Scope         string
+	ExpiresAt     time.Time
+}
+
+// AccessToken stores only a digest of an opaque bearer token.
+type AccessToken struct {
+	TokenHash []byte
+	UserID    string
+	ClientID  string
+	Scope     string
 	ExpiresAt time.Time
+	CreatedAt time.Time
 }
 
 // Store persists encrypted upstream credentials, sessions, and OAuth state.
@@ -65,5 +75,8 @@ type Store interface {
 	CreateAuthorizationCode(ctx context.Context, code AuthorizationCode) error
 	ConsumeAuthorizationCode(ctx context.Context, codeHash []byte, clientID, redirectURI, pkceChallenge string, now time.Time) (AuthorizationCode, error)
 	DeleteExpiredAuthorizationCodes(ctx context.Context, now time.Time) error
+	CreateAccessToken(ctx context.Context, token AccessToken) error
+	GetAccessToken(ctx context.Context, tokenHash []byte, now time.Time) (AccessToken, error)
+	DeleteExpiredAccessTokens(ctx context.Context, now time.Time) error
 	Close() error
 }
