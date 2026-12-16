@@ -68,6 +68,9 @@ if err := initializeOAuthSchema(ctx, db); err != nil {
 	if err := storage.ensureAccessTokenSchema(ctx); err != nil {
 		return fail(err)
 	}
+	if err := storage.ensureRefreshTokenSchema(ctx); err != nil {
+		return fail(err)
+	}
 	if path != ":memory:" {
 		if err := os.Chmod(path, 0o600); err != nil { return fail(fmt.Errorf("secure SQLite database permissions: %w", err)) }
 	}
