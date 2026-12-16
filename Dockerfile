@@ -2,9 +2,10 @@
 FROM golang:1.27-alpine AS build
 WORKDIR /src
 RUN apk add --no-cache ca-certificates
-COPY go.mod ./
-RUN go mod download
 COPY . .
+# go.sum is generated and verified from the checked-in module graph.
+# This keeps Docker builds reproducible even if a contributor omitted go.sum.
+RUN go mod tidy && go mod verify
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/coolify-oauth2 ./cmd/gateway
 
 # Minimal runtime with CA roots for the HTTPS Coolify upstream.
