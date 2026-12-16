@@ -3,6 +3,8 @@ package oauth
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
 	"errors"
 	"net/url"
 	"strings"
@@ -11,7 +13,10 @@ import (
 	"github.com/momkencom/coolify-oauth2/internal/store"
 )
 
-const PendingAuthorizationTTL = 10 * time.Minute
+const (
+	PendingAuthorizationTTL = 10 * time.Minute
+	AuthorizationCodeTTL = 5 * time.Minute
+)
 
 type ClientStore interface {
 	SaveOAuthClient(context.Context, store.OAuthClient) error
@@ -19,6 +24,9 @@ type ClientStore interface {
 	CreatePendingAuthorization(context.Context, store.PendingAuthorization) error
 	ConsumePendingAuthorization(context.Context, []byte, string, time.Time) (store.PendingAuthorization, error)
 	DeleteExpiredAuthorizations(context.Context, time.Time) error
+	CreateAuthorizationCode(context.Context, store.AuthorizationCode) error
+	ConsumeAuthorizationCode(context.Context, []byte, string, string, time.Time) (store.AuthorizationCode, error)
+	DeleteExpiredAuthorizationCodes(context.Context, time.Time) error
 }
 
 type Registry struct {
@@ -94,8 +102,65 @@ func (r *Registry) Consume(ctx context.Context, requestID, userID string) (store
 	return r.store.ConsumePendingAuthorization(ctx, hash, userID, r.now())
 }
 
+
+type IssuedCode struct {
+	Code string
+	ExpiresAt time.Time
+}
+
+// IssueCode creates a short-lived code only from a previously validated and
+// explicitly consented pending authorization.
+func (r *Registry) IssueCode(ctx context.Context, pending store.PendingAuthorization) (IssuedCode, error) {
+	if strings.TrimSpace(pending.UserID) == "" || strings.TrimSpace(pending.ClientID) == "" ||
+		pending.RedirectURI == "" || len(pending.PKCEChallenge) != 43 ||
+		!r.now().Before(pending.ExpiresAt) {
+		return IssuedCode{}, errors.New("valid unexpired consented authorization is required")
+	}
+	plain, hash, err := GenerateToken()
+	if err != nil { return IssuedCode{}, err }
+	expires := r.now().UTC().Add(AuthorizationCodeTTL)
+	code := store.AuthorizationCode{
+		CodeHash: hash, UserID: pending.UserID, ClientID: pending.ClientID,
+		RedirectURI: pending.RedirectURI, PKCEChallenge: pending.PKCEChallenge,
+		Scope: pending.Scope, ExpiresAt: expires,
+	}
+	if err := r.store.CreateAuthorizationCode(ctx, code); err != nil {
+		return IssuedCode{}, errors.New("persist OAuth authorization code")
+	}
+	return IssuedCode{Code: plain, ExpiresAt: expires}, nil
+}
+
+// ExchangeCode validates the PKCE S256 proof and consumes the code atomically.
+// The caller must authenticate/identify the OAuth client according to its client type.
+func (r *Registry) ExchangeCode(ctx context.Context, plainCode, clientID, redirectURI, verifier string) (store.AuthorizationCode, error) {
+	if plainCode == "" || len(plainCode) > 128 || strings.TrimSpace(clientID) == "" ||
+		!validPKCEVerifier(verifier) {
+		return store.AuthorizationCode{}, errors.New("invalid authorization code exchange")
+	}
+	hash := sha256.Sum256([]byte(plainCode))
+	code, err := r.store.ConsumeAuthorizationCode(ctx, hash[:], clientID, redirectURI, r.now())
+	if err != nil { return store.AuthorizationCode{}, errors.New("authorization code is invalid, expired, or already used") }
+	challenge := sha256.Sum256([]byte(verifier))
+	got := base64.RawURLEncoding.EncodeToString(challenge[:])
+	if len(got) != len(code.PKCEChallenge) || subtle.ConstantTimeCompare([]byte(got), []byte(code.PKCEChallenge)) != 1 {
+		return store.AuthorizationCode{}, errors.New("PKCE verification failed")
+	}
+	return code, nil
+}
+
+func validPKCEVerifier(verifier string) bool {
+	if len(verifier) < 43 || len(verifier) > 128 { return false }
+	for _, r := range verifier {
+		if !(r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' ||
+			r >= '0' && r <= '9' || r == '-' || r == '.' || r == '_' || r == '~') {
+			return false
+		}
+	}
+	return true
+}
+
 func (r *Registry) Cleanup(ctx context.Context) error {
-	return r.store.DeleteExpiredAuthorizations(ctx, r.now())
+	if err := r.store.DeleteExpiredAuthorizations(ctx, r.now()); err != nil { return err }; return r.store.DeleteExpiredAuthorizationCodes(ctx, r.now())
 }
 
 func requestedScopesAllowed(requested string, registered []string) bool {
