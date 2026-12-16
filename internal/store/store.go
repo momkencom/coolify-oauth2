@@ -63,7 +63,7 @@ type Store interface {
 	ConsumePendingAuthorization(ctx context.Context, requestHash []byte, userID string, now time.Time) (PendingAuthorization, error)
 	DeleteExpiredAuthorizations(ctx context.Context, now time.Time) error
 	CreateAuthorizationCode(ctx context.Context, code AuthorizationCode) error
-	ConsumeAuthorizationCode(ctx context.Context, codeHash []byte, clientID, redirectURI string, now time.Time) (AuthorizationCode, error)
+	ConsumeAuthorizationCode(ctx context.Context, codeHash []byte, clientID, redirectURI, pkceChallenge string, now time.Time) (AuthorizationCode, error)
 	DeleteExpiredAuthorizationCodes(ctx context.Context, now time.Time) error
 	Close() error
 }
