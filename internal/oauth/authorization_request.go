@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/url"
 	"strings"
+	"unicode"
 )
 
 var (
@@ -55,7 +56,7 @@ func ValidateAuthorizationRequest(values url.Values, registeredRedirectURIs []st
 		return out, ErrInvalidAuthorizationRequest
 	}
 	out.ClientID, ok = get("client_id")
-	if !ok || len(out.ClientID) > 512 {
+	if !ok || len(out.ClientID) > 512 || strings.IndexFunc(out.ClientID, unicode.IsControl) >= 0 {
 		return AuthorizationRequest{}, ErrInvalidAuthorizationRequest
 	}
 	out.RedirectURI, ok = get("redirect_uri")
@@ -74,7 +75,7 @@ func ValidateAuthorizationRequest(values url.Values, registeredRedirectURIs []st
 	}
 
 	out.State, ok = get("state")
-	if !ok || len(out.State) > 512 {
+	if !ok || len(out.State) > 512 || strings.IndexFunc(out.State, unicode.IsControl) >= 0 {
 		return AuthorizationRequest{}, ErrInvalidAuthorizationRequest
 	}
 	out.CodeChallenge, ok = get("code_challenge")
