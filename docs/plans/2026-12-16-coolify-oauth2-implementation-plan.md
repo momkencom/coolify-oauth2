@@ -1,7 +1,5 @@
 # Coolify OAuth2 Gateway Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
-
 **Goal:** Build a Go OAuth 2.1 gateway that securely binds each OAuth user to their own Coolify API token on Momken Main Coolify (`https://deploy.momken.com/mcp`) and proxies MCP requests to that fixed official endpoint.
 
 **Architecture:** A single Go HTTP service owns OAuth metadata, authorization, token lifecycle, consent, encrypted credential storage, and the MCP reverse proxy. Coolify remains the source of truth for MCP tools, team isolation, and API abilities.
@@ -11,6 +9,9 @@
 **Spec:** `docs/design/2026-12-16-coolify-oauth2-design.md`
 
 ## Global Constraints
+
+- Current work branch: `feat/main-coolify-upstream` (based on `feat/go-foundation`).
+- The initial foundation exists; this branch adds the fixed Main Coolify upstream configuration and tests. Full pinned-toolchain verification remains outstanding.
 
 - OAuth Authorization Code + PKCE S256 is mandatory.
 - Do not reimplement Coolify MCP tools or bypass Coolify authorization.
@@ -47,11 +48,10 @@
 - `config.Load() (Config, error)` validates required environment configuration, key length/encoding, public issuer URL, database path, and explicit development mode.
 - `httpserver.New(cfg config.Config, deps Dependencies) *http.Server` owns routes and server timeouts.
 
-- [ ] Write tests for missing/invalid config, insecure production issuer, invalid encryption key, health endpoint, and graceful shutdown behavior.
-- [ ] Run `go test ./internal/config ./internal/httpserver`; confirm tests fail for missing implementation.
-- [ ] Implement config parsing and minimal HTTP server using `net/http`.
-- [ ] Run `go test ./internal/config ./internal/httpserver`; confirm pass.
-- [ ] Commit Task 1.
+- [x] Write tests for missing/invalid config, insecure production issuer, invalid encryption key, health endpoint, and graceful shutdown behavior.
+- [x] Implement config parsing and minimal HTTP server using `net/http`.
+- [ ] Run `go test ./internal/config ./internal/httpserver` on the pinned Go toolchain and record the result.
+- [x] Commit the initial Task 1 foundation on `feat/go-foundation`.
 
 ### Task 2: Persistent state, credential encryption, and token primitives
 
