@@ -347,11 +347,12 @@ func New(cfg config.Config, deps Dependencies) *http.Server {
 			return
 		}
 		if err := deps.OAuth.RevokeAccessToken(r.Context(), token, clientID); err != nil {
-			// RFC 7009 deliberately returns success for unknown or already-revoked tokens.
 			if strings.Contains(err.Error(), "not registered") {
 				writeOAuthTokenError(w, http.StatusUnauthorized, "invalid_client", "OAuth client is not registered")
 				return
 			}
+			writeOAuthTokenError(w, http.StatusInternalServerError, "server_error", "unable to revoke access token")
+			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Pragma", "no-cache")
