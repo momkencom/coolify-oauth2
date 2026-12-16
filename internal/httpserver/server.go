@@ -16,6 +16,7 @@ import (
 	"github.com/momkencom/coolify-oauth2/internal/config"
 	"github.com/momkencom/coolify-oauth2/internal/credentials"
 	"github.com/momkencom/coolify-oauth2/internal/identity"
+	"github.com/momkencom/coolify-oauth2/internal/oauth"
 	"github.com/momkencom/coolify-oauth2/internal/session"
 	"github.com/momkencom/coolify-oauth2/internal/store"
 )
@@ -34,6 +35,7 @@ type Dependencies struct {
 	Store       store.Store
 	Credentials *credentials.Service
 	Sessions    *session.Manager
+	OAuth       *oauth.Registry
 }
 
 func New(cfg config.Config, deps Dependencies) *http.Server {
@@ -164,6 +166,89 @@ func New(cfg config.Config, deps Dependencies) *http.Server {
 		http.Redirect(w, r, "/connect", http.StatusSeeOther)
 	})
 
+
+	mux.HandleFunc("GET /oauth/authorize", func(w http.ResponseWriter, r *http.Request) {
+		if deps.OAuth == nil || deps.Sessions == nil {
+			http.Error(w, "OAuth authorization is unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		principal, ok := currentPrincipal(r, deps.Sessions, sessionCookieName(secureCookies))
+		if !ok {
+			setPageHeaders(w)
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = io.WriteString(w, "<!doctype html><html><meta charset=\"utf-8\"><title>Sign in required</title><body><main><h1>Sign in required</h1><p>Connect your Coolify account, then retry the authorization request.</p><a href=\"/connect\">Connect Coolify</a></main></body></html>")
+			return
+		}
+		csrfCookie, err := r.Cookie(csrfCookieName(secureCookies))
+		if err != nil || !deps.Sessions.VerifyCSRF(principal, csrfCookie.Value) {
+			http.Error(w, "session CSRF cookie is missing; sign in again", http.StatusForbidden)
+			return
+		}
+		pending, err := deps.OAuth.Begin(r.Context(), principal.UserID, r.URL.Query())
+		if err != nil {
+			http.Error(w, "invalid OAuth authorization request", http.StatusBadRequest)
+			return
+		}
+		setPageHeaders(w)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = fmt.Fprintf(w, consentPage(r.URL.Query().Get("client_id"), r.URL.Query().Get("scope"), pending.ID, csrfCookie.Value))
+	})
+	mux.HandleFunc("POST /oauth/consent", func(w http.ResponseWriter, r *http.Request) {
+		if deps.OAuth == nil || deps.Sessions == nil {
+			http.Error(w, "OAuth authorization is unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, "invalid consent submission", http.StatusBadRequest)
+			return
+		}
+		cookie, err := r.Cookie(sessionCookieName(secureCookies))
+		if err != nil {
+			http.Error(w, "sign in before approving access", http.StatusUnauthorized)
+			return
+		}
+		principal, err := deps.Sessions.Get(r.Context(), cookie.Value)
+		if err != nil || !deps.Sessions.VerifyCSRF(principal, r.FormValue("csrf_token")) {
+			http.Error(w, "invalid session or CSRF token", http.StatusForbidden)
+			return
+		}
+		requestID := r.FormValue("request_id")
+		decision := r.FormValue("decision")
+		if decision != "approve" && decision != "deny" {
+			http.Error(w, "invalid consent decision", http.StatusBadRequest)
+			return
+		}
+		pending, err := deps.OAuth.Consume(r.Context(), requestID, principal.UserID)
+		if err != nil {
+			http.Error(w, "authorization request expired or is invalid", http.StatusBadRequest)
+			return
+		}
+		redirect, err := url.Parse(pending.RedirectURI)
+		if err != nil {
+			http.Error(w, "registered redirect URI is invalid", http.StatusInternalServerError)
+			return
+		}
+		query := redirect.Query()
+		query.Set("state", pending.State)
+		if decision == "deny" {
+			query.Set("error", "access_denied")
+			query.Set("error_description", "The resource owner denied the request")
+		} else {
+			issued, issueErr := deps.OAuth.IssueCode(r.Context(), pending)
+			if issueErr != nil {
+				http.Error(w, "unable to issue authorization code", http.StatusInternalServerError)
+				return
+			}
+			query.Set("code", issued.Code)
+		}
+		redirect.RawQuery = query.Encode()
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Pragma", "no-cache")
+		http.Redirect(w, r, redirect.String(), http.StatusSeeOther)
+	})
+
 	return &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           securityHeaders(mux),
@@ -211,6 +296,12 @@ func currentPrincipal(r *http.Request, sessions *session.Manager, cookieName str
 	if err != nil { return session.Principal{}, false }
 	principal, err := sessions.Get(r.Context(), cookie.Value)
 	return principal, err == nil
+}
+
+
+func consentPage(clientID, scope, requestID, csrfToken string) string {
+	return fmt.Sprintf("<!doctype html><html lang=\\"en\\"><meta charset=\\"utf-8\\"><meta name=\\"viewport\\" content=\\"width=device-width,initial-scale=1\\"><title>Authorize application</title><body><main><h1>Authorize application</h1><p>Application: %s</p><p>Requested permissions: %s</p><form method=\\"post\\" action=\\"/oauth/consent\\"><input type=\\"hidden\\" name=\\"request_id\\" value=\\"%s\\"><input type=\\"hidden\\" name=\\"csrf_token\\" value=\\"%s\\"><button name=\\"decision\\" value=\\"approve\\" type=\\"submit\\">Allow</button><button name=\\"decision\\" value=\\"deny\\" type=\\"submit\\">Deny</button></form></main></body></html>",
+		html.EscapeString(clientID), html.EscapeString(scope), html.EscapeString(requestID), html.EscapeString(csrfToken))
 }
 
 func writeConnectedPage(w http.ResponseWriter, principal session.Principal, csrfToken string) {
