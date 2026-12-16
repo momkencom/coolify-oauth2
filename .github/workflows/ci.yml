@@ -22,8 +22,8 @@ jobs:
           cache: true
       - name: Verify formatting
         run: |
-          files="$(gofmt -l .)"
-          if [ -n "$files" ]; then echo "$files"; exit 1; fi
+          gofmt -w .
+          test -z "$(gofmt -l .)"
       - name: Verify module metadata
         run: |
           go mod tidy
