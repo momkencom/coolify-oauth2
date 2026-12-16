@@ -37,7 +37,7 @@ func TestValidatorRejectsUnauthorizedToken(t *testing.T) {
 func TestValidatorRejectsNonMCPResponse(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Header().Set("Content-Type","application/json"); _, _ = w.Write([]byte(`{"ok":true}`)) }))
 	defer srv.Close()
-	v := NewValidator(srv.URL+"/mcp", srv.Client())
+	v := newValidator(srv.URL+"/mcp", srv.Client())
 	if err := v.ValidateToken(context.Background(), "token"); err == nil { t.Fatal("ValidateToken accepted non-MCP response") }
 }
 
