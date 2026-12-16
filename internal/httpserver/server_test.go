@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/momkencom/coolify-oauth2/internal/config"
+	"github.com/momkencom/coolify-oauth2/internal/store"
 )
 
 func TestHealthEndpoint(t *testing.T) {
@@ -26,7 +27,10 @@ func TestHealthEndpoint(t *testing.T) {
 }
 
 func TestReadinessEndpoint(t *testing.T) {
-	s := New(config.Config{}, Dependencies{})
+	db, err := store.OpenSQLite(":memory:")
+	if err != nil { t.Fatal(err) }
+	defer db.Close()
+	s := New(config.Config{}, Dependencies{Store: db})
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/readyz", nil)
 	s.Handler.ServeHTTP(rec, req)
@@ -51,5 +55,14 @@ func TestServerShutdown(t *testing.T) {
 	}
 	if err := <-serveErr; !errors.Is(err, http.ErrServerClosed) {
 		t.Fatalf("Serve() error = %v, want http.ErrServerClosed", err)
+	}
+}
+
+func TestReadinessFailsWithoutCredentialStore(t *testing.T) {
+	s := New(config.Config{}, Dependencies{})
+	rec := httptest.NewRecorder()
+	s.Handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("GET /readyz status = %d, want %d", rec.Code, http.StatusServiceUnavailable)
 	}
 }
