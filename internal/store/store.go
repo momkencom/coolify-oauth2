@@ -78,5 +78,7 @@ type Store interface {
 	CreateAccessToken(ctx context.Context, token AccessToken) error
 	GetAccessToken(ctx context.Context, tokenHash []byte, now time.Time) (AccessToken, error)
 	DeleteExpiredAccessTokens(ctx context.Context, now time.Time) error
+	RevokeAccessToken(ctx context.Context, tokenHash []byte, clientID string) error
+	DeletePrincipalData(ctx context.Context, userID string) error
 	Close() error
 }
