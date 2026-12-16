@@ -281,10 +281,7 @@ func New(cfg config.Config, deps Dependencies) *http.Server {
 			return
 		}
 		grantType, grantOK := singleFormValue(r.PostForm, "grant_type")
-		code, codeOK := singleFormValue(r.PostForm, "code")
 		clientID, clientOK := singleFormValue(r.PostForm, "client_id")
-		redirectURI, redirectOK := singleFormValue(r.PostForm, "redirect_uri")
-		verifier, verifierOK := singleFormValue(r.PostForm, "code_verifier")
 		if r.Header.Get("Authorization") != "" {
 			writeOAuthTokenError(w, http.StatusBadRequest, "invalid_client", "public clients must not use client authentication")
 			return
@@ -293,35 +290,68 @@ func New(cfg config.Config, deps Dependencies) *http.Server {
 			writeOAuthTokenError(w, http.StatusBadRequest, "invalid_client", "client_secret authentication is not supported")
 			return
 		}
-		if !grantOK || grantType != "authorization_code" || !codeOK ||
-			!clientOK || !redirectOK || !verifierOK {
-			writeOAuthTokenError(w, http.StatusBadRequest, "invalid_request", "invalid authorization_code token request")
+		if !grantOK || !clientOK {
+			writeOAuthTokenError(w, http.StatusBadRequest, "invalid_request", "grant_type and client_id are required")
 			return
 		}
-		// All provisioned clients are public clients in this milestone. PKCE
-		// is mandatory and client secrets are neither accepted nor required.
-		authorization, err := deps.OAuth.ExchangeCode(r.Context(), code, clientID, redirectURI, verifier)
-		if err != nil {
-			writeOAuthTokenError(w, http.StatusBadRequest, "invalid_grant", "authorization code is invalid or expired")
+
+		var issued oauth.IssuedTokenPair
+		var scope string
+		var err error
+		switch grantType {
+		case "authorization_code":
+			code, codeOK := singleFormValue(r.PostForm, "code")
+			redirectURI, redirectOK := singleFormValue(r.PostForm, "redirect_uri")
+			verifier, verifierOK := singleFormValue(r.PostForm, "code_verifier")
+			if !codeOK || !redirectOK || !verifierOK {
+				writeOAuthTokenError(w, http.StatusBadRequest, "invalid_request", "code, redirect_uri and code_verifier are required")
+				return
+			}
+			authorization, err := deps.OAuth.ExchangeCode(r.Context(), code, clientID, redirectURI, verifier)
+			if err != nil {
+				writeOAuthTokenError(w, http.StatusBadRequest, "invalid_grant", "authorization code is invalid or expired")
+				return
+			}
+			scope = authorization.Scope
+			issued, err = deps.OAuth.IssueTokenPair(r.Context(), authorization)
+			if err != nil {
+				writeOAuthTokenError(w, http.StatusInternalServerError, "server_error", "unable to issue token pair")
+				return
+			}
+		case "refresh_token":
+			refreshToken, refreshOK := singleFormValue(r.PostForm, "refresh_token")
+			if !refreshOK {
+				writeOAuthTokenError(w, http.StatusBadRequest, "invalid_request", "refresh_token is required")
+				return
+			}
+			issued, err = deps.OAuth.RotateRefreshToken(r.Context(), refreshToken, clientID)
+			if err != nil {
+				writeOAuthTokenError(w, http.StatusBadRequest, "invalid_grant", "refresh token is invalid, expired, or has been reused")
+				return
+			}
+			scope = issued.Scope
+		default:
+			writeOAuthTokenError(w, http.StatusBadRequest, "unsupported_grant_type", "grant type is not supported")
 			return
 		}
-		issued, err := deps.OAuth.IssueAccessToken(r.Context(), authorization)
-		if err != nil {
-			writeOAuthTokenError(w, http.StatusInternalServerError, "server_error", "unable to issue access token")
-			return
-		}
-		expiresIn := int64(time.Until(issued.ExpiresAt).Seconds())
-		if expiresIn < 1 { expiresIn = 1 }
+
+		accessExpiresIn := int64(time.Until(issued.AccessExpiresAt).Seconds())
+		if accessExpiresIn < 1 { accessExpiresIn = 1 }
+		refreshExpiresIn := int64(time.Until(issued.RefreshExpiresAt).Seconds())
+		if refreshExpiresIn < 1 { refreshExpiresIn = 1 }
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Pragma", "no-cache")
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
 		_ = json.NewEncoder(w).Encode(struct {
-			AccessToken string `json:"access_token"`
-			TokenType   string `json:"token_type"`
-			ExpiresIn   int64  `json:"expires_in"`
-			Scope       string `json:"scope,omitempty"`
-		}{AccessToken: issued.Token, TokenType: "Bearer", ExpiresIn: expiresIn, Scope: authorization.Scope})
+			AccessToken      string `json:"access_token"`
+			TokenType        string `json:"token_type"`
+			ExpiresIn        int64  `json:"expires_in"`
+			RefreshToken     string `json:"refresh_token"`
+			RefreshExpiresIn int64  `json:"refresh_expires_in"`
+			Scope            string `json:"scope,omitempty"`
+		}{AccessToken: issued.AccessToken, TokenType: "Bearer", ExpiresIn: accessExpiresIn,
+			RefreshToken: issued.RefreshToken, RefreshExpiresIn: refreshExpiresIn, Scope: scope})
 	})
 
 
@@ -380,7 +410,7 @@ func New(cfg config.Config, deps Dependencies) *http.Server {
 			return
 		}
 		principal, err := deps.Sessions.Get(r.Context(), cookie.Value)
-		if err != nil || !deps.Sessions.VerifyCSRF(principal, r.FormValue("csrf_token")) {
+		if err != nil || !deps.Sessions.VerifyCSRF(principal, csrfToken) {
 			http.Error(w, "invalid session or CSRF token", http.StatusForbidden)
 			return
 		}

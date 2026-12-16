@@ -57,6 +57,21 @@ type AccessToken struct {
 	CreatedAt time.Time
 }
 
+// RefreshToken stores only a digest. Consumed rows remain until family expiry
+// so replay can be detected and the entire token family revoked.
+type RefreshToken struct {
+	TokenHash       []byte
+	FamilyID        string
+	UserID          string
+	ClientID        string
+	Scope           string
+	CreatedAt       time.Time
+	ExpiresAt       time.Time
+	FamilyExpiresAt time.Time
+	ConsumedAt      *time.Time
+}
+
+
 // Store persists encrypted upstream credentials, sessions, and OAuth state.
 type Store interface {
 	Ping(ctx context.Context) error

@@ -156,7 +156,15 @@ func validPKCEVerifier(verifier string) bool {
 }
 
 func (r *Registry) Cleanup(ctx context.Context) error {
-	if err := r.store.DeleteExpiredAuthorizations(ctx, r.now()); err != nil { return err }; return r.store.DeleteExpiredAuthorizationCodes(ctx, r.now())
+	now := r.now()
+	if err := r.store.DeleteExpiredAuthorizations(ctx, now); err != nil { return err }
+	if err := r.store.DeleteExpiredAuthorizationCodes(ctx, now); err != nil { return err }
+	if cleanup, ok := r.store.(interface {
+		DeleteExpiredRefreshTokenFamilies(context.Context, time.Time) error
+	}); ok {
+		if err := cleanup.DeleteExpiredRefreshTokenFamilies(ctx, now); err != nil { return err }
+	}
+	return nil
 }
 
 func requestedScopesAllowed(requested string, registered []string) bool {
