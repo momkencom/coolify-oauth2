@@ -32,6 +32,8 @@ func TestValidateAuthorizationRequestRejectsInvalidRequests(t *testing.T) {
 	tests := map[string]func(url.Values){
 		"implicit response": func(v url.Values) { v.Set("response_type", "token") },
 		"missing state": func(v url.Values) { v.Del("state") },
+		"control character in state": func(v url.Values) { v.Set("state", "valid\x00state") },
+		"control character in client id": func(v url.Values) { v.Set("client_id", "client\nforged") },
 		"missing PKCE": func(v url.Values) { v.Del("code_challenge") },
 		"plain PKCE": func(v url.Values) { v.Set("code_challenge_method", "plain") },
 		"bad challenge": func(v url.Values) { v.Set("code_challenge", "not-a-challenge") },
