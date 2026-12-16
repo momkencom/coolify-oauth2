@@ -31,6 +31,16 @@ func initializeOAuthSchema(ctx context.Context, db *sql.DB) error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS pending_authorizations_expiry_idx ON pending_authorizations(expires_at)`,
 		`CREATE INDEX IF NOT EXISTS pending_authorizations_user_idx ON pending_authorizations(user_id)`,
+		`CREATE TABLE IF NOT EXISTS authorization_codes (
+			code_hash BLOB PRIMARY KEY NOT NULL CHECK(length(code_hash) = 32),
+			user_id TEXT NOT NULL CHECK(length(user_id) BETWEEN 1 AND 256),
+			client_id TEXT NOT NULL REFERENCES oauth_clients(client_id) ON DELETE CASCADE,
+			redirect_uri TEXT NOT NULL,
+			pkce_challenge TEXT NOT NULL CHECK(length(pkce_challenge) = 43),
+			scope TEXT NOT NULL,
+			expires_at INTEGER NOT NULL
+		)`,
+		`CREATE INDEX IF NOT EXISTS authorization_codes_expiry_idx ON authorization_codes(expires_at)`,
 	}
 	for _, statement := range statements {
 		if _, err := db.ExecContext(ctx, statement); err != nil {
@@ -129,6 +139,58 @@ func (s *SQLite) ConsumePendingAuthorization(ctx context.Context, requestHash []
 func (s *SQLite) DeleteExpiredAuthorizations(ctx context.Context, now time.Time) error {
 	if _, err := s.db.ExecContext(ctx, "DELETE FROM pending_authorizations WHERE expires_at <= ?", now.UTC().Unix()); err != nil {
 		return fmt.Errorf("delete expired pending authorizations: %w", err)
+	}
+	return nil
+}
+
+
+// CreateAuthorizationCode persists only the digest of the opaque authorization code.
+func (s *SQLite) CreateAuthorizationCode(ctx context.Context, code AuthorizationCode) error {
+	if len(code.CodeHash) != 32 || strings.TrimSpace(code.UserID) == "" ||
+		len(code.UserID) > 256 || strings.TrimSpace(code.ClientID) == "" ||
+		code.RedirectURI == "" || len(code.PKCEChallenge) != 43 || code.ExpiresAt.IsZero() {
+		return errors.New("invalid OAuth authorization code")
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO authorization_codes
+		(code_hash, user_id, client_id, redirect_uri, pkce_challenge, scope, expires_at)
+		VALUES(?, ?, ?, ?, ?, ?, ?)`,
+		append([]byte(nil), code.CodeHash...), code.UserID, code.ClientID,
+		code.RedirectURI, code.PKCEChallenge, code.Scope, code.ExpiresAt.UTC().Unix())
+	if err != nil { return fmt.Errorf("create OAuth authorization code: %w", err) }
+	return nil
+}
+
+// ConsumeAuthorizationCode atomically checks client/redirect binding and deletes the code.
+func (s *SQLite) ConsumeAuthorizationCode(ctx context.Context, codeHash []byte, clientID, redirectURI string, now time.Time) (AuthorizationCode, error) {
+	if len(codeHash) != 32 || strings.TrimSpace(clientID) == "" || redirectURI == "" {
+		return AuthorizationCode{}, errors.New("invalid authorization code lookup")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil { return AuthorizationCode{}, errors.New("begin authorization code transaction") }
+	defer func() { _ = tx.Rollback() }()
+	var code AuthorizationCode
+	var expiresAt int64
+	err = tx.QueryRowContext(ctx, `SELECT code_hash, user_id, client_id, redirect_uri, pkce_challenge, scope, expires_at
+		FROM authorization_codes WHERE code_hash = ?`, codeHash).Scan(
+		&code.CodeHash, &code.UserID, &code.ClientID, &code.RedirectURI,
+		&code.PKCEChallenge, &code.Scope, &expiresAt)
+	if err != nil { return AuthorizationCode{}, errors.New("authorization code is invalid or already used") }
+	code.ExpiresAt = time.Unix(expiresAt, 0).UTC()
+	if code.ClientID != clientID || code.RedirectURI != redirectURI || !now.UTC().Before(code.ExpiresAt) {
+		return AuthorizationCode{}, errors.New("authorization code is expired or binding does not match")
+	}
+	result, err := tx.ExecContext(ctx, "DELETE FROM authorization_codes WHERE code_hash = ?", codeHash)
+	if err != nil { return AuthorizationCode{}, errors.New("consume authorization code") }
+	affected, err := result.RowsAffected()
+	if err != nil || affected != 1 { return AuthorizationCode{}, errors.New("authorization code already consumed") }
+	if err := tx.Commit(); err != nil { return AuthorizationCode{}, errors.New("commit authorization code consumption") }
+	code.CodeHash = append([]byte(nil), code.CodeHash...)
+	return code, nil
+}
+
+func (s *SQLite) DeleteExpiredAuthorizationCodes(ctx context.Context, now time.Time) error {
+	if _, err := s.db.ExecContext(ctx, "DELETE FROM authorization_codes WHERE expires_at <= ?", now.UTC().Unix()); err != nil {
+		return fmt.Errorf("delete expired authorization codes: %w", err)
 	}
 	return nil
 }
