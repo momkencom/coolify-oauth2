@@ -3,7 +3,6 @@ package oauth
 import (
 	"context"
 	"encoding/base64"
-	"net/url"
 	"path/filepath"
 	"testing"
 
@@ -84,5 +83,4 @@ func TestRegistryRequiresPKCEAndExactRedirect(t *testing.T) {
 	if _, err := registry.Begin(ctx, "principal-A", values); err == nil {
 		t.Fatal("unregistered redirect URI was accepted")
 	}
-	_ = url.Values{}
 }
