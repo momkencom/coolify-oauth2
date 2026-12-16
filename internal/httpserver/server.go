@@ -2,17 +2,15 @@ package httpserver
 
 import (
 	"net/http"
-	"context"
-
-	"github.com/momkencom/coolify-oauth2/internal/credentials"
-	"github.com/momkencom/coolify-oauth2/internal/store"
 	"time"
 
 	"github.com/momkencom/coolify-oauth2/internal/config"
+	"github.com/momkencom/coolify-oauth2/internal/credentials"
+	"github.com/momkencom/coolify-oauth2/internal/store"
 )
 
 type Dependencies struct {
-	Store store.Store
+	Store       store.Store
 	Credentials *credentials.Service
 }
 
@@ -24,6 +22,10 @@ func New(cfg config.Config, deps Dependencies) *http.Server {
 		_, _ = w.Write([]byte("ok\n"))
 	})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		if deps.Store == nil || deps.Store.Ping(r.Context()) != nil {
+			http.Error(w, "not ready", http.StatusServiceUnavailable)
+			return
+		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ready\n"))
