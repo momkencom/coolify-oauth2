@@ -7,11 +7,13 @@ import (
 	"github.com/momkencom/coolify-oauth2/internal/config"
 	"github.com/momkencom/coolify-oauth2/internal/credentials"
 	"github.com/momkencom/coolify-oauth2/internal/store"
+	"github.com/momkencom/coolify-oauth2/internal/session"
 )
 
 type Dependencies struct {
 	Store       store.Store
 	Credentials *credentials.Service
+	Sessions    *session.Manager
 }
 
 func New(cfg config.Config, deps Dependencies) *http.Server {
