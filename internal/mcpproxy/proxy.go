@@ -142,12 +142,6 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			upstreamRequest.Header.Set(name, value)
 		}
 	}
-	if r.Method == http.MethodPost {
-		upstreamRequest.ContentLength = int64(r.ContentLength)
-		if upstreamRequest.ContentLength < 0 {
-			upstreamRequest.ContentLength = -1
-		}
-	}
 
 	response, err := p.client.Do(upstreamRequest)
 	if err != nil {
