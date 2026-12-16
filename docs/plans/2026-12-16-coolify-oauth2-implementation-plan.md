@@ -6,7 +6,7 @@
 
 **Architecture:** A single Go HTTP service owns OAuth metadata, authorization, token lifecycle, consent, encrypted credential storage, and the MCP reverse proxy. Coolify remains the source of truth for MCP tools, team isolation, and API abilities.
 
-**Tech Stack:** Go (minimum version to be selected from the current supported stable release at implementation), standard `net/http`, SQLite for v1, AES-256-GCM, Docker, GitHub Actions.
+**Tech Stack:** Go 1.27.0 minimum (current stable patch 1.27.5), standard `net/http`, SQLite for v1, AES-256-GCM, Docker, GitHub Actions.
 
 **Spec:** `docs/design/2026-12-16-coolify-oauth2-design.md`
 
@@ -45,11 +45,11 @@
 - `config.Load() (Config, error)` validates required environment configuration, key length/encoding, public issuer URL, database path, and explicit development mode.
 - `httpserver.New(cfg config.Config, deps Dependencies) *http.Server` owns routes and server timeouts.
 
-- [ ] Write tests for missing/invalid config, insecure production issuer, invalid encryption key, health endpoint, and graceful shutdown behavior.
-- [ ] Run `go test ./internal/config ./internal/httpserver`; confirm tests fail for missing implementation.
-- [ ] Implement config parsing and minimal HTTP server using `net/http`.
-- [ ] Run `go test ./internal/config ./internal/httpserver`; confirm pass.
-- [ ] Commit Task 1.
+- [x] Write tests for missing/invalid config, insecure production issuer, invalid encryption key, health endpoint, and graceful shutdown behavior.
+- [ ] Run `go test ./internal/config ./internal/httpserver` on the pinned Go 1.27 toolchain and capture the pre-implementation failure.
+- [x] Implement config parsing and minimal HTTP server using `net/http`.
+- [ ] Run the repository's exact module with Go 1.27 and capture the targeted test result. A local compatibility harness passed `go vet`, `go test -race ./...`, and `go build ./cmd/gateway` using the available Go 1.23.2 toolchain; this is not a substitute for the pinned-toolchain run.
+- [x] Commit Task 1 files to `feat/go-foundation` (separate test-first and implementation commits).
 
 ### Task 2: Persistent state, credential encryption, and token primitives
 
