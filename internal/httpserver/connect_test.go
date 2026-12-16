@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"net/url"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -69,4 +70,51 @@ func TestValidDoubleSubmitRequiresExactNonce(t *testing.T) {
 	if !validDoubleSubmit(nonce, nonce) { t.Fatal("matching nonce rejected") }
 	if validDoubleSubmit(nonce, strings.Repeat("b", 43)) { t.Fatal("mismatched nonce accepted") }
 	if validDoubleSubmit(nonce, nonce+"x") { t.Fatal("oversized nonce accepted") }
+}
+
+func TestConnectAndLogoutLifecycle(t *testing.T) {
+	server := connectTestServer(t, "https://mcp.example.test")
+	getRec := httptest.NewRecorder()
+	server.Handler.ServeHTTP(getRec, httptest.NewRequest(http.MethodGet, "/connect", nil))
+	preAuth := getRec.Result().Cookies()[0]
+	body := getRec.Body.String()
+	const marker = `name="csrf_token" value="`
+	parts := strings.SplitN(body, marker, 2)
+	if len(parts) != 2 { t.Fatal("connect form CSRF token missing") }
+	csrf := strings.SplitN(parts[1], "\"", 2)[0]
+
+	form := url.Values{"csrf_token": {csrf}, "coolify_token": {"test-personal-coolify-token"}}
+	postReq := httptest.NewRequest(http.MethodPost, "/connect", strings.NewReader(form.Encode()))
+	postReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	postReq.AddCookie(preAuth)
+	postRec := httptest.NewRecorder()
+	server.Handler.ServeHTTP(postRec, postReq)
+	if postRec.Code != http.StatusSeeOther { t.Fatalf("connect status = %d, want %d: %s", postRec.Code, http.StatusSeeOther, postRec.Body.String()) }
+
+	var sessionCookie, csrfCookie *http.Cookie
+	for _, cookie := range postRec.Result().Cookies() {
+		switch cookie.Name {
+		case sessionCookieSecure: sessionCookie = cookie
+		case csrfCookieSecure: csrfCookie = cookie
+		}
+	}
+	if sessionCookie == nil || !sessionCookie.HttpOnly || !sessionCookie.Secure { t.Fatal("secure HttpOnly session cookie was not issued") }
+	if csrfCookie == nil || csrfCookie.HttpOnly || !csrfCookie.Secure { t.Fatal("readable secure CSRF cookie was not issued") }
+
+	accountReq := httptest.NewRequest(http.MethodGet, "/connect", nil)
+	accountReq.AddCookie(sessionCookie)
+	accountReq.AddCookie(csrfCookie)
+	accountRec := httptest.NewRecorder()
+	server.Handler.ServeHTTP(accountRec, accountReq)
+	if accountRec.Code != http.StatusOK || !strings.Contains(accountRec.Body.String(), "Coolify is connected") {
+		t.Fatalf("connected page status/body unexpected: %d %s", accountRec.Code, accountRec.Body.String())
+	}
+
+	logoutForm := url.Values{"csrf_token": {csrfCookie.Value}}
+	logoutReq := httptest.NewRequest(http.MethodPost, "/logout", strings.NewReader(logoutForm.Encode()))
+	logoutReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	logoutReq.AddCookie(sessionCookie)
+	logoutRec := httptest.NewRecorder()
+	server.Handler.ServeHTTP(logoutRec, logoutReq)
+	if logoutRec.Code != http.StatusSeeOther { t.Fatalf("logout status = %d, want %d", logoutRec.Code, http.StatusSeeOther) }
 }
