@@ -15,6 +15,7 @@ import (
 	"github.com/momkencom/coolify-oauth2/internal/credentials"
 	"github.com/momkencom/coolify-oauth2/internal/httpserver"
 	"github.com/momkencom/coolify-oauth2/internal/oauth"
+	"github.com/momkencom/coolify-oauth2/internal/mcpproxy"
 	"github.com/momkencom/coolify-oauth2/internal/store"
 	"github.com/momkencom/coolify-oauth2/internal/session"
 )
@@ -66,6 +67,11 @@ func main() {
 		os.Exit(1)
 	}
 	cleanupCancel()
+	mcpProxy, err := mcpproxy.New(oauthRegistry, credentialService)
+	if err != nil {
+		log.Printf("MCP proxy initialization failed: %v", err)
+		os.Exit(1)
+	}
 	cleanupCtx, cleanupCancel = context.WithTimeout(context.Background(), 5*time.Second)
 	if err := db.DeleteExpiredAccessTokens(cleanupCtx, time.Now().UTC()); err != nil {
 		cleanupCancel()
@@ -74,7 +80,7 @@ func main() {
 	}
 	cleanupCancel()
 	server := httpserver.New(cfg, httpserver.Dependencies{
-		Store: db, Credentials: credentialService, Sessions: sessionManager, OAuth: oauthRegistry,
+		Store: db, Credentials: credentialService, Sessions: sessionManager, OAuth: oauthRegistry, MCPProxy: mcpProxy,
 	})
 
 	stopped := make(chan os.Signal, 1)
