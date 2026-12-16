@@ -300,7 +300,7 @@ func currentPrincipal(r *http.Request, sessions *session.Manager, cookieName str
 
 
 func consentPage(clientID, scope, requestID, csrfToken string) string {
-	return fmt.Sprintf("<!doctype html><html lang=\\"en\\"><meta charset=\\"utf-8\\"><meta name=\\"viewport\\" content=\\"width=device-width,initial-scale=1\\"><title>Authorize application</title><body><main><h1>Authorize application</h1><p>Application: %s</p><p>Requested permissions: %s</p><form method=\\"post\\" action=\\"/oauth/consent\\"><input type=\\"hidden\\" name=\\"request_id\\" value=\\"%s\\"><input type=\\"hidden\\" name=\\"csrf_token\\" value=\\"%s\\"><button name=\\"decision\\" value=\\"approve\\" type=\\"submit\\">Allow</button><button name=\\"decision\\" value=\\"deny\\" type=\\"submit\\">Deny</button></form></main></body></html>",
+	return fmt.Sprintf(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Authorize application</title><body><main><h1>Authorize application</h1><p>Application: %s</p><p>Requested permissions: %s</p><form method="post" action="/oauth/consent"><input type="hidden" name="request_id" value="%s"><input type="hidden" name="csrf_token" value="%s"><button name="decision" value="approve" type="submit">Allow</button><button name="decision" value="deny" type="submit">Deny</button></form></main></body></html>`,
 		html.EscapeString(clientID), html.EscapeString(scope), html.EscapeString(requestID), html.EscapeString(csrfToken))
 }
 
