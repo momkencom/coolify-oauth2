@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build a Go OAuth 2.1 gateway that securely binds each OAuth user to their own Coolify API token and proxies MCP requests to Coolify's official `/mcp` endpoint.
+**Goal:** Build a Go OAuth 2.1 gateway that securely binds each OAuth user to their own Coolify API token on Momken Main Coolify (`https://deploy.momken.com/mcp`) and proxies MCP requests to that fixed official endpoint.
 
 **Architecture:** A single Go HTTP service owns OAuth metadata, authorization, token lifecycle, consent, encrypted credential storage, and the MCP reverse proxy. Coolify remains the source of truth for MCP tools, team isolation, and API abilities.
 
@@ -15,6 +15,8 @@
 - OAuth Authorization Code + PKCE S256 is mandatory.
 - Do not reimplement Coolify MCP tools or bypass Coolify authorization.
 - Remote Coolify origins must use HTTPS; local HTTP is development-only and explicit.
+- The only upstream is the fixed `https://deploy.momken.com/mcp`; never accept a per-user or client-supplied upstream URL.
+- Every user must connect their own API token on Main Coolify; do not use a shared/global service token.
 - No arbitrary upstream proxy destinations, wildcard redirects, or unbounded metadata fetches.
 - Store upstream credentials encrypted; store hashes of gateway bearer tokens.
 - Never log secrets, bearer tokens, authorization codes, or sensitive upstream payloads.
@@ -105,7 +107,7 @@
 **Interfaces:**
 - `client.Resolve(ctx context.Context, clientID string) (Client, error)` resolves registered clients or validated CIMD documents.
 - `client.Register(ctx context.Context, input RegistrationRequest) (Client, error)` validates and persists DCR registrations.
-- Consent accepts Coolify origin and API token, validates both, then stores the token encrypted for the authenticated user.
+- Consent accepts the user's Main Coolify API token (no origin field), validates it against the fixed `https://deploy.momken.com/mcp` endpoint, then stores the token encrypted for the authenticated user.
 
 - [ ] Write tests for valid/invalid CIMD metadata, HTTPS-only metadata fetch, redirect and response-size limits, DCR redirect validation/rate limiting, and consent credential isolation.
 - [ ] Run tests and confirm failure.
