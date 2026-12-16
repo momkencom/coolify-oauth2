@@ -27,7 +27,6 @@ const (
 	connectCookieLocal  = "momken_connect_csrf"
 	csrfCookieSecure    = "__Host-momken_csrf"
 	csrfCookieLocal     = "momken_csrf"
-	sessionTTL          = 12 * time.Hour
 	maxFormBytes        = 8 << 10
 )
 
