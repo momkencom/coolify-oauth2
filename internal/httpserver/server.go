@@ -369,6 +369,11 @@ func New(cfg config.Config, deps Dependencies) *http.Server {
 			http.Error(w, "invalid disconnect request", http.StatusBadRequest)
 			return
 		}
+		csrfToken, csrfOK := singleFormValue(r.PostForm, "csrf_token")
+		if !csrfOK {
+			http.Error(w, "invalid disconnect request", http.StatusBadRequest)
+			return
+		}
 		cookie, err := r.Cookie(sessionCookieName(secureCookies))
 		if err != nil {
 			http.Error(w, "sign in before disconnecting", http.StatusUnauthorized)
@@ -466,7 +471,7 @@ func consentPage(clientID, scope, requestID, csrfToken string) string {
 func writeConnectedPage(w http.ResponseWriter, principal session.Principal, csrfToken string) {
 	setPageHeaders(w)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = fmt.Fprintf(w, "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Coolify connected</title><body><main><h1>Coolify is connected</h1><p>Session expires at %s.</p><form method=\"post\" action=\"/logout\"><input type=\"hidden\" name=\"csrf_token\" value=\"%s\"><button type=\"submit\">Sign out</button></form></main></body></html>", html.EscapeString(principal.ExpiresAt.UTC().Format(time.RFC3339)), html.EscapeString(csrfToken))
+	_, _ = fmt.Fprintf(w, "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Coolify connected</title><body><main><h1>Coolify is connected</h1><p>Session expires at %s.</p><form method=\"post\" action=\"/logout\"><input type=\"hidden\" name=\"csrf_token\" value=\"%s\"><button type=\"submit\">Sign out</button></form><form method=\"post\" action=\"/disconnect\"><input type=\"hidden\" name=\"csrf_token\" value=\"%s\"><button type=\"submit\">Disconnect Coolify and revoke tokens</button></form></main></body></html>", html.EscapeString(principal.ExpiresAt.UTC().Format(time.RFC3339)), html.EscapeString(csrfToken), html.EscapeString(csrfToken))
 }
 
 func connectPage(nonce string) string {
