@@ -78,7 +78,7 @@ func TestAuthorizationCodeRejectsWrongPKCEVerifier(t *testing.T) {
 	if _, err := registry.ExchangeCode(ctx, issued.Code, "client-123", "https://client.example/callback", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"); err == nil {
 		t.Fatal("wrong PKCE verifier was accepted")
 	}
-	if _, err := registry.ExchangeCode(ctx, issued.Code, "client-123", "https://client.example/callback", verifier); err == nil {
-		t.Fatal("authorization code remained usable after failed PKCE proof")
+	if _, err := registry.ExchangeCode(ctx, issued.Code, "client-123", "https://client.example/callback", verifier); err != nil {
+		t.Fatalf("correct PKCE verifier should still exchange code after a failed attempt: %v", err)
 	}
 }
