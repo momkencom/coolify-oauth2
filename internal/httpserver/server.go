@@ -3,12 +3,14 @@ package httpserver
 import (
 	"crypto/rand"
 	"crypto/subtle"
+	"encoding/json"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"html"
 	"io"
 	"net/http"
+	"mime"
 	"net/url"
 	"strings"
 	"time"
@@ -254,6 +256,66 @@ func New(cfg config.Config, deps Dependencies) *http.Server {
 		http.Redirect(w, r, redirect.String(), http.StatusSeeOther)
 	})
 
+
+	mux.HandleFunc("POST /oauth/token", func(w http.ResponseWriter, r *http.Request) {
+		if deps.OAuth == nil {
+			writeOAuthTokenError(w, http.StatusServiceUnavailable, "server_error", "OAuth token endpoint is unavailable")
+			return
+		}
+		mediaType, _, mediaErr := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if mediaErr != nil || mediaType != "application/x-www-form-urlencoded" {
+			writeOAuthTokenError(w, http.StatusBadRequest, "invalid_request", "token requests must use application/x-www-form-urlencoded")
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+		if err := r.ParseForm(); err != nil {
+			writeOAuthTokenError(w, http.StatusBadRequest, "invalid_request", "invalid token request")
+			return
+		}
+		grantType, grantOK := singleFormValue(r.PostForm, "grant_type")
+		code, codeOK := singleFormValue(r.PostForm, "code")
+		clientID, clientOK := singleFormValue(r.PostForm, "client_id")
+		redirectURI, redirectOK := singleFormValue(r.PostForm, "redirect_uri")
+		verifier, verifierOK := singleFormValue(r.PostForm, "code_verifier")
+		if r.Header.Get("Authorization") != "" {
+			writeOAuthTokenError(w, http.StatusBadRequest, "invalid_client", "public clients must not use client authentication")
+			return
+		}
+		if _, suppliedSecret := r.PostForm["client_secret"]; suppliedSecret {
+			writeOAuthTokenError(w, http.StatusBadRequest, "invalid_client", "client_secret authentication is not supported")
+			return
+		}
+		if !grantOK || grantType != "authorization_code" || !codeOK ||
+			!clientOK || !redirectOK || !verifierOK {
+			writeOAuthTokenError(w, http.StatusBadRequest, "invalid_request", "invalid authorization_code token request")
+			return
+		}
+		// All provisioned clients are public clients in this milestone. PKCE
+		// is mandatory and client secrets are neither accepted nor required.
+		authorization, err := deps.OAuth.ExchangeCode(r.Context(), code, clientID, redirectURI, verifier)
+		if err != nil {
+			writeOAuthTokenError(w, http.StatusBadRequest, "invalid_grant", "authorization code is invalid or expired")
+			return
+		}
+		issued, err := deps.OAuth.IssueAccessToken(r.Context(), authorization)
+		if err != nil {
+			writeOAuthTokenError(w, http.StatusInternalServerError, "server_error", "unable to issue access token")
+			return
+		}
+		expiresIn := int64(time.Until(issued.ExpiresAt).Seconds())
+		if expiresIn < 1 { expiresIn = 1 }
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Pragma", "no-cache")
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(struct {
+			AccessToken string `json:"access_token"`
+			TokenType   string `json:"token_type"`
+			ExpiresIn   int64  `json:"expires_in"`
+			Scope       string `json:"scope,omitempty"`
+		}{AccessToken: issued.Token, TokenType: "Bearer", ExpiresIn: expiresIn, Scope: authorization.Scope})
+	})
+
 	return &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           securityHeaders(mux),
@@ -304,6 +366,16 @@ func currentPrincipal(r *http.Request, sessions *session.Manager, cookieName str
 }
 
 
+func writeOAuthTokenError(w http.ResponseWriter, status int, code, description string) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(struct {
+		Error string `json:"error"`
+		Description string `json:"error_description"`
+	}{Error: code, Description: description})
+}
 func singleFormValue(values url.Values, key string) (string, bool) {
 	entries, ok := values[key]
 	if !ok || len(entries) != 1 || entries[0] == "" {

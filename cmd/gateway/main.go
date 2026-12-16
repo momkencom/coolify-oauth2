@@ -66,6 +66,13 @@ func main() {
 		os.Exit(1)
 	}
 	cleanupCancel()
+	cleanupCtx, cleanupCancel = context.WithTimeout(context.Background(), 5*time.Second)
+	if err := db.DeleteExpiredAccessTokens(cleanupCtx, time.Now().UTC()); err != nil {
+		cleanupCancel()
+		log.Printf("expired OAuth access-token cleanup failed: %v", err)
+		os.Exit(1)
+	}
+	cleanupCancel()
 	server := httpserver.New(cfg, httpserver.Dependencies{
 		Store: db, Credentials: credentialService, Sessions: sessionManager, OAuth: oauthRegistry,
 	})
