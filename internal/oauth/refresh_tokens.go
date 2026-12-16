@@ -21,6 +21,7 @@ type IssuedTokenPair struct {
 	RefreshToken       string
 	AccessExpiresAt    time.Time
 	RefreshExpiresAt   time.Time
+	Scope              string
 }
 
 type refreshTokenStore interface {
@@ -60,7 +61,7 @@ func (r *Registry) IssueTokenPair(ctx context.Context, authorization store.Autho
 		return IssuedTokenPair{}, errors.New("persist OAuth token pair")
 	}
 	return IssuedTokenPair{AccessToken: accessPlain, RefreshToken: refreshPlain,
-		AccessExpiresAt: accessExpiry, RefreshExpiresAt: refreshExpiry}, nil
+		AccessExpiresAt: accessExpiry, RefreshExpiresAt: refreshExpiry, Scope: authorization.Scope}, nil
 }
 
 // RotateRefreshToken rotates one opaque refresh token. A concurrent or later
@@ -99,5 +100,5 @@ func (r *Registry) RotateRefreshToken(ctx context.Context, plain, clientID strin
 		return IssuedTokenPair{}, err
 	}
 	return IssuedTokenPair{AccessToken: accessPlain, RefreshToken: refreshPlain,
-		AccessExpiresAt: accessExpiry, RefreshExpiresAt: refreshExpiry}, nil
+		AccessExpiresAt: accessExpiry, RefreshExpiresAt: refreshExpiry, Scope: current.Scope}, nil
 }
