@@ -40,8 +40,9 @@ func (r *Registry) IssueTokenPair(ctx context.Context, authorization store.Autho
 		return IssuedTokenPair{}, errors.New("OAuth refresh-token persistence is unavailable")
 	}
 	now := r.now().UTC()
-	familySeed := sha256.Sum256([]byte(authorization.UserID + "\x00" + authorization.ClientID + "\x00" + now.Format(time.RFC3339Nano)))
-	familyID := hex.EncodeToString(familySeed[:])
+	_, familySeed, err := GenerateToken()
+	if err != nil { return IssuedTokenPair{}, errors.New("generate refresh-token family ID") }
+	familyID := hex.EncodeToString(familySeed)
 	accessPlain, accessHash, err := GenerateToken()
 	if err != nil { return IssuedTokenPair{}, errors.New("generate OAuth access token") }
 	refreshPlain, refreshHash, err := GenerateToken()
