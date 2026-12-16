@@ -22,14 +22,16 @@ jobs:
           cache: true
       - name: Verify formatting
         run: |
-          gofmt -w .
           test -z "$(gofmt -l .)"
       - name: Verify module metadata
         run: |
           go mod tidy
+          git diff --exit-code -- go.mod go.sum
       - name: Vet
         run: go vet ./...
       - name: Test with race detector
         run: go test -race ./...
       - name: Build gateway
         run: go build ./cmd/gateway
+      - name: Build container image
+        run: docker build --tag momken-coolify-oauth2:ci .
