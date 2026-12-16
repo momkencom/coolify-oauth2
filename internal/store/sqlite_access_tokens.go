@@ -32,7 +32,6 @@ func (s *SQLite) ensureAccessTokenSchema(ctx context.Context) error {
 
 // CreateAccessToken stores only a SHA-256 digest; the bearer value is returned once.
 func (s *SQLite) CreateAccessToken(ctx context.Context, token AccessToken) error {
-	if err := s.ensureAccessTokenSchema(ctx); err != nil { return err }
 	if len(token.TokenHash) != 32 || strings.TrimSpace(token.UserID) == "" ||
 		len(token.UserID) > 256 || strings.TrimSpace(token.ClientID) == "" ||
 		token.ExpiresAt.IsZero() {
@@ -51,7 +50,6 @@ func (s *SQLite) CreateAccessToken(ctx context.Context, token AccessToken) error
 
 // GetAccessToken validates a token digest and expiry without exposing bearer material.
 func (s *SQLite) GetAccessToken(ctx context.Context, tokenHash []byte, now time.Time) (AccessToken, error) {
-	if err := s.ensureAccessTokenSchema(ctx); err != nil { return AccessToken{}, err }
 	if len(tokenHash) != 32 { return AccessToken{}, errors.New("valid access-token digest is required") }
 	var token AccessToken
 	var createdAt, expiresAt int64
@@ -73,7 +71,6 @@ func (s *SQLite) GetAccessToken(ctx context.Context, tokenHash []byte, now time.
 }
 
 func (s *SQLite) DeleteExpiredAccessTokens(ctx context.Context, now time.Time) error {
-	if err := s.ensureAccessTokenSchema(ctx); err != nil { return err }
 	if _, err := s.db.ExecContext(ctx, "DELETE FROM oauth_access_tokens WHERE expires_at <= ?", now.UTC().Unix()); err != nil {
 		return fmt.Errorf("delete expired OAuth access tokens: %w", err)
 	}
