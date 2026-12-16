@@ -55,6 +55,8 @@
 
 ### Task 2: Persistent state, credential encryption, and token primitives
 
+**Progress on `feat/main-coolify-upstream`:** SQLite per-user credential persistence, versioned AES-256-GCM encryption, credential connect/read/disconnect service, 256-bit gateway token generation + SHA-256 hashing, startup wiring, and database-backed readiness checks have been implemented. CI is running; do not mark verification complete until its result is confirmed.
+
 **Files:**
 - Create: `internal/store/store.go`
 - Create: `internal/store/sqlite.go`
@@ -69,11 +71,11 @@
 - `secretbox.Seal(key, plaintext []byte) ([]byte, error)` and `secretbox.Open(key, ciphertext []byte) ([]byte, error)` use AES-256-GCM with a versioned envelope.
 - `oauth.GenerateToken() (plain string, hash []byte, err error)` uses `crypto/rand`; only the hash is persisted.
 
-- [ ] Write tests for ciphertext confidentiality, authentication failure on tampering, nonce uniqueness, token entropy/format, and SQLite atomic persistence.
-- [ ] Run targeted tests and confirm failure.
-- [ ] Implement the minimal schema and encryption/token functions.
-- [ ] Run targeted tests and confirm pass, including concurrent store access.
-- [ ] Commit Task 2.
+- [x] Write tests for ciphertext confidentiality, authentication failure on tampering, nonce uniqueness, token entropy/format, and SQLite atomic persistence.
+- [x] Implement the minimal schema and encryption/token functions.
+- [x] Implement per-user credential connect/read/disconnect and wire the store into process startup.
+- [ ] Confirm CI passes, including race detection and concurrent store access.
+- [ ] Review and commit Task 2 as a coherent milestone.
 
 ### Task 3: OAuth authorization and token lifecycle
 
