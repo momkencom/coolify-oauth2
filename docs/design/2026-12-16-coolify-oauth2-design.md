@@ -7,14 +7,14 @@
 
 ## Intent
 
-Provide ChatGPT and other compatible MCP clients with OAuth 2.1 access to the official Coolify MCP endpoint, without reimplementing Coolify tools or modifying Coolify itself. Each consenting user connects their own Coolify instance and API token; Coolify remains authoritative for team scope and permissions.
+Provide ChatGPT and other compatible MCP clients with OAuth 2.1 access to the official Coolify MCP endpoint, without reimplementing Coolify tools or modifying Coolify itself. The gateway is pinned to the Momken Main Coolify MCP endpoint at `https://deploy.momken.com/mcp`. Each consenting user supplies their own Coolify API token for that same instance; Coolify remains authoritative for team scope and permissions.
 
 ## Goals
 
 - OAuth 2.1 Authorization Code with PKCE S256.
 - Client support for CIMD and Dynamic Client Registration (DCR), with strict metadata and redirect validation.
-- User consent flow to configure a Coolify base URL and API token.
-- Validate credentials against the official Coolify API/MCP endpoint before saving.
+- User consent flow to connect a personal Coolify API token for the fixed Main Coolify instance.
+- Validate each user's API token against the fixed official Main Coolify MCP endpoint before saving.
 - Encrypt Coolify credentials at rest; store OAuth token hashes rather than bearer token plaintext.
 - Proxy MCP Streamable HTTP requests to the official `/mcp` endpoint, preserving protocol semantics and streaming.
 - Support token revocation, disconnect, credential deletion, safe operational logging, and health/readiness endpoints.
@@ -36,16 +36,16 @@ Provide ChatGPT and other compatible MCP clients with OAuth 2.1 access to the of
 
 ## Architecture
 
-ChatGPT OAuth client -> Go OAuth Gateway -> authenticated per-user credential lookup -> official Coolify `/mcp` endpoint.
+ChatGPT OAuth client -> Go OAuth Gateway -> authenticated per-user credential lookup -> `https://deploy.momken.com/mcp`.
 
 The gateway owns OAuth client registration/metadata, authorization and token endpoints, consent, token lifecycle, encrypted credential storage, and upstream HTTP transport. Coolify owns MCP tools and all Coolify resource authorization.
 
 ## Security and trust boundaries
 
-- Never accept arbitrary proxy destinations. Validate the Coolify origin and resolve/re-check DNS and IP policy to prevent SSRF, including redirects and rebinding.
-- Require HTTPS for remote Coolify instances; permit loopback/plain HTTP only under an explicit development mode.
+- Never accept a caller-supplied or user-configurable proxy destination. The only upstream is the configured Main Coolify MCP URL (`https://deploy.momken.com/mcp`); validate its exact canonical URL at startup and resolve/re-check DNS and IP policy to prevent SSRF, including redirects and rebinding.
+- Require HTTPS for the fixed Main Coolify upstream. No per-user upstream origins and no production HTTP override.
 - Preserve upstream TLS verification and do not forward caller-supplied authorization headers.
-- Do not elevate or translate Coolify API abilities. A gateway token is only a binding to the user's own Coolify credential.
+- Do not elevate or translate Coolify API abilities. A gateway token is only a binding to that user's own Coolify credential on Main Coolify; no shared/global upstream token is permitted.
 - Use cryptographically random authorization codes and access/refresh tokens; store hashes for bearer tokens and bind authorization codes to client, redirect URI, PKCE challenge, user, and expiry.
 - Encrypt stored Coolify API tokens with AES-256-GCM using a separately provisioned key and versioned ciphertext envelope.
 - Redact secrets and sensitive MCP payloads from logs, errors, traces, and metrics.
@@ -61,7 +61,7 @@ The gateway owns OAuth client registration/metadata, authorization and token end
 - DCR registration is rate-limited and validates redirect URIs and client metadata.
 - Advertise only implemented OAuth capabilities and metadata.
 - Proxy MCP requests to the configured official Coolify `/mcp` endpoint, preserving Streamable HTTP response headers, status, and streaming body behavior.
-- The upstream Coolify bearer token is injected by the gateway; client-supplied upstream credentials are ignored.
+- The upstream Coolify bearer token is loaded from the authenticated gateway user's encrypted credential record and injected by the gateway; client-supplied upstream credentials and upstream destinations are ignored. Each user must connect their own API token. Never fall back to a shared service token.
 
 ## Operations
 
@@ -73,8 +73,8 @@ The gateway owns OAuth client registration/metadata, authorization and token end
 
 1. End-to-end Authorization Code + PKCE succeeds with a supported MCP client.
 2. CIMD and DCR paths enforce client and redirect validation.
-3. A real MCP request reaches official Coolify MCP using the correct user's token.
-4. Cross-user credential/token access is impossible in tests.
+3. A real MCP request reaches `https://deploy.momken.com/mcp` using only the authenticated user's own token.
+4. Cross-user credential/token access is impossible in tests, and user-supplied upstream URLs are rejected.
 5. Revocation and disconnect invalidate access and remove upstream credentials.
 6. SSRF, redirect, DNS rebinding, malformed input, and oversized body tests pass.
 7. No secrets appear in logs or error responses.
