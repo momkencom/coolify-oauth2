@@ -163,7 +163,7 @@ func New(cfg config.Config, deps Dependencies) *http.Server {
 			return
 		}
 		principal, err := deps.Sessions.Get(r.Context(), cookie.Value)
-		if err != nil || !deps.Sessions.VerifyCSRF(principal, csrfToken) {
+		if err != nil || !deps.Sessions.VerifyCSRF(principal, r.FormValue("csrf_token")) {
 			http.Error(w, "invalid session or CSRF token", http.StatusForbidden)
 			return
 		}
@@ -410,7 +410,7 @@ func New(cfg config.Config, deps Dependencies) *http.Server {
 			return
 		}
 		principal, err := deps.Sessions.Get(r.Context(), cookie.Value)
-		if err != nil || !deps.Sessions.VerifyCSRF(principal, r.FormValue("csrf_token")) {
+		if err != nil || !deps.Sessions.VerifyCSRF(principal, csrfToken) {
 			http.Error(w, "invalid session or CSRF token", http.StatusForbidden)
 			return
 		}
