@@ -36,6 +36,17 @@ type PendingAuthorization struct {
 	ExpiresAt    time.Time
 }
 
+// AuthorizationCode stores only a digest of a short-lived one-time code.
+type AuthorizationCode struct {
+	CodeHash []byte
+	UserID string
+	ClientID string
+	RedirectURI string
+	PKCEChallenge string
+	Scope string
+	ExpiresAt time.Time
+}
+
 // Store persists encrypted upstream credentials, sessions, and OAuth state.
 type Store interface {
 	Ping(ctx context.Context) error
@@ -51,5 +62,8 @@ type Store interface {
 	CreatePendingAuthorization(ctx context.Context, pending PendingAuthorization) error
 	ConsumePendingAuthorization(ctx context.Context, requestHash []byte, userID string, now time.Time) (PendingAuthorization, error)
 	DeleteExpiredAuthorizations(ctx context.Context, now time.Time) error
+	CreateAuthorizationCode(ctx context.Context, code AuthorizationCode) error
+	ConsumeAuthorizationCode(ctx context.Context, codeHash []byte, clientID, redirectURI string, now time.Time) (AuthorizationCode, error)
+	DeleteExpiredAuthorizationCodes(ctx context.Context, now time.Time) error
 	Close() error
 }
