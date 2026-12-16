@@ -25,7 +25,7 @@ type ClientStore interface {
 	ConsumePendingAuthorization(context.Context, []byte, string, time.Time) (store.PendingAuthorization, error)
 	DeleteExpiredAuthorizations(context.Context, time.Time) error
 	CreateAuthorizationCode(context.Context, store.AuthorizationCode) error
-	ConsumeAuthorizationCode(context.Context, []byte, string, string, time.Time) (store.AuthorizationCode, error)
+	ConsumeAuthorizationCode(context.Context, []byte, string, string, string, time.Time) (store.AuthorizationCode, error)
 	DeleteExpiredAuthorizationCodes(context.Context, time.Time) error
 }
 
@@ -138,13 +138,10 @@ func (r *Registry) ExchangeCode(ctx context.Context, plainCode, clientID, redire
 		return store.AuthorizationCode{}, errors.New("invalid authorization code exchange")
 	}
 	hash := sha256.Sum256([]byte(plainCode))
-	code, err := r.store.ConsumeAuthorizationCode(ctx, hash[:], clientID, redirectURI, r.now())
-	if err != nil { return store.AuthorizationCode{}, errors.New("authorization code is invalid, expired, or already used") }
 	challenge := sha256.Sum256([]byte(verifier))
 	got := base64.RawURLEncoding.EncodeToString(challenge[:])
-	if len(got) != len(code.PKCEChallenge) || subtle.ConstantTimeCompare([]byte(got), []byte(code.PKCEChallenge)) != 1 {
-		return store.AuthorizationCode{}, errors.New("PKCE verification failed")
-	}
+	code, err := r.store.ConsumeAuthorizationCode(ctx, hash[:], clientID, redirectURI, got, r.now())
+	if err != nil { return store.AuthorizationCode{}, errors.New("authorization code is invalid, expired, already used, or PKCE verification failed") }
 	return code, nil
 }
 
