@@ -55,7 +55,7 @@
 
 ### Task 2: Persistent state, credential encryption, and token primitives
 
-**Progress on `feat/main-coolify-upstream`:** SQLite per-user credential persistence, versioned AES-256-GCM encryption, credential connect/read/disconnect service, 256-bit gateway token generation + SHA-256 hashing, startup wiring, and database-backed readiness checks have been implemented. CI is running; do not mark verification complete until its result is confirmed.
+**Progress on `feat/main-coolify-upstream`:** SQLite per-user credential persistence, versioned AES-256-GCM encryption, credential connect/read/disconnect service, 256-bit gateway token generation + SHA-256 hashing, startup wiring, database-backed readiness checks, and Main Coolify MCP `initialize` token validation before persistence have been implemented. CI results and pinned-toolchain verification remain outstanding.
 
 **Files:**
 - Create: `internal/store/store.go`
