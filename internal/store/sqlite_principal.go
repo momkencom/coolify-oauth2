@@ -30,6 +30,7 @@ func (s *SQLite) DeletePrincipalData(ctx context.Context, userID string) error {
 	defer func() { _ = tx.Rollback() }()
 	for _, statement := range []string{
 		"DELETE FROM oauth_access_tokens WHERE user_id = ?",
+		"DELETE FROM oauth_refresh_tokens WHERE user_id = ?",
 		"DELETE FROM authorization_codes WHERE user_id = ?",
 		"DELETE FROM pending_authorizations WHERE user_id = ?",
 		"DELETE FROM browser_sessions WHERE user_id = ?",
