@@ -57,6 +57,8 @@ func OpenSQLite(path string) (*SQLite, error) {
 	return &SQLite{db: db}, nil
 }
 
+func (s *SQLite) Ping(ctx context.Context) error { return s.db.PingContext(ctx) }
+
 func (s *SQLite) SaveCredential(ctx context.Context, userID string, ciphertext []byte) error {
 	if strings.TrimSpace(userID) == "" || len(userID) > 256 { return errors.New("valid user ID is required") }
 	if len(ciphertext) == 0 { return errors.New("encrypted credential is required") }
