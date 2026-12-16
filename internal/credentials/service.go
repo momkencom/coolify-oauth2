@@ -48,6 +48,6 @@ func (s *Service) Token(ctx context.Context, userID string) (string, error) {
 
 func (s *Service) Disconnect(ctx context.Context, userID string) error {
 	if strings.TrimSpace(userID) == "" { return errors.New("authenticated user ID is required") }
-	if err := s.store.DeleteCredential(ctx, userID); err != nil { return errors.New("delete Coolify credential") }
+	if err := s.store.DeletePrincipalData(ctx, userID); err != nil { return errors.New("disconnect Coolify account and revoke principal data") }
 	return nil
 }
