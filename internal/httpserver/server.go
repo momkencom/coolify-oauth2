@@ -2,12 +2,19 @@ package httpserver
 
 import (
 	"net/http"
+	"context"
+
+	"github.com/momkencom/coolify-oauth2/internal/credentials"
+	"github.com/momkencom/coolify-oauth2/internal/store"
 	"time"
 
 	"github.com/momkencom/coolify-oauth2/internal/config"
 )
 
-type Dependencies struct{}
+type Dependencies struct {
+	Store store.Store
+	Credentials *credentials.Service
+}
 
 func New(cfg config.Config, deps Dependencies) *http.Server {
 	mux := http.NewServeMux()
