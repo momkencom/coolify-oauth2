@@ -46,10 +46,13 @@ func main() {
 		log.Printf("session manager initialization failed: %v", err)
 		os.Exit(1)
 	}
-	if err := sessionManager.Cleanup(context.Background()); err != nil {
+	cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	if err := sessionManager.Cleanup(cleanupCtx); err != nil {
+		cleanupCancel()
 		log.Printf("expired session cleanup failed: %v", err)
 		os.Exit(1)
 	}
+	cleanupCancel()
 	server := httpserver.New(cfg, httpserver.Dependencies{
 		Store: db, Credentials: credentialService, Sessions: sessionManager,
 	})
