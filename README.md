@@ -21,10 +21,11 @@ Implemented on the feature branch:
 - SQLite credential storage with per-user primary-key isolation.
 - Versioned AES-256-GCM credential encryption.
 - Per-user credential service and disconnect operation.
+- Main Coolify MCP `initialize` validation before saving a user's API token, with redirect rejection, bounded responses, timeout, and JSON/SSE response checks.
 - Random gateway token generation and hashing.
 - GitHub Actions formatting, vet, race-test, and build workflow.
 
-Not yet implemented: OAuth authorization/token endpoints, CIMD/DCR, authenticated consent UI, upstream token validation, MCP Streamable HTTP proxy, and production deployment. Do not expose this branch as a working OAuth/MCP service yet.
+Not yet implemented: OAuth authorization/token endpoints, CIMD/DCR, authenticated consent UI/session identity, MCP Streamable HTTP proxy, and production deployment. Do not expose this branch as a working OAuth/MCP service yet.
 
 ## Configuration
 
