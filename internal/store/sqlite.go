@@ -61,6 +61,9 @@ func OpenSQLite(path string) (*SQLite, error) {
 	if _, err := db.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS browser_sessions_expiry_idx ON browser_sessions(expires_at)"); err != nil {
 		return fail(fmt.Errorf("index browser session expiry: %w", err))
 	}
+if err := initializeOAuthSchema(ctx, db); err != nil {
+		return fail(err)
+	}
 	if path != ":memory:" {
 		if err := os.Chmod(path, 0o600); err != nil { return fail(fmt.Errorf("secure SQLite database permissions: %w", err)) }
 	}
