@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"crypto/subtle"
 	"errors"
 	"fmt"
 	"strings"
@@ -44,7 +43,3 @@ func (s *SQLite) DeletePrincipalData(ctx context.Context, userID string) error {
 	return nil
 }
 
-// ConstantTimeDigestEqual is kept package-local for future storage verification.
-func constantTimeDigestEqual(a, b []byte) bool {
-	return len(a) == len(b) && subtle.ConstantTimeCompare(a, b) == 1
-}
