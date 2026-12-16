@@ -53,7 +53,7 @@ func TestValidatorRejectsRedirect(t *testing.T) {
 func TestValidatorAcceptsServerSentEventInitialize(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte("event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":\"token-validation\",\"result\":{}}\n\n"))
+		_, _ = w.Write([]byte("event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":\"token-validation\",\"result\":{\"protocolVersion\":\"2025-03-26\",\"capabilities\":{},\"serverInfo\":{\"name\":\"coolify\",\"version\":\"test\"}}}\n\n"))
 	}))
 	defer srv.Close()
 	v := newValidator(srv.URL+"/mcp", srv.Client())
