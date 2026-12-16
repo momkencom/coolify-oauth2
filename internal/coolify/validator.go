@@ -101,12 +101,15 @@ func validInitializeResponse(contentType string, body []byte) bool {
 		var message struct {
 			JSONRPC string          `json:"jsonrpc"`
 			ID      json.RawMessage `json:"id"`
-			Result  json.RawMessage `json:"result"`
-			Error   json.RawMessage `json:"error"`
+			Result struct {
+				ProtocolVersion string `json:"protocolVersion"`
+				ServerInfo struct { Name string `json:"name"` } `json:"serverInfo"`
+			} `json:"result"`
+			Error json.RawMessage `json:"error"`
 		}
 		if json.Unmarshal(candidate, &message) != nil { continue }
 		if message.JSONRPC == "2.0" && string(message.ID) == `"token-validation"` &&
-			len(message.Result) > 0 && string(message.Result) != "null" && len(message.Error) == 0 {
+			message.Result.ProtocolVersion != "" && message.Result.ServerInfo.Name != "" && len(message.Error) == 0 {
 			return true
 		}
 	}
