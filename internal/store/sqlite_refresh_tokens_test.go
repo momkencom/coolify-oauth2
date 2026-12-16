@@ -112,3 +112,37 @@ func TestConcurrentRefreshRotationReplayRevokesFamily(t *testing.T) {
 		t.Fatalf("rotation outcomes = %v, want one success and one replay", errs)
 	}
 }
+
+func TestRevokingRefreshTokenRevokesItsFamily(t *testing.T) {
+	ctx := context.Background()
+	db, err := OpenSQLite(":memory:")
+	if err != nil { t.Fatal(err) }
+	defer db.Close()
+	_, original := seedRefreshPair(t, db)
+	if err := db.RevokeAccessToken(ctx, original.TokenHash, original.ClientID); err != nil { t.Fatal(err) }
+	if _, err := db.LookupRefreshToken(ctx, original.TokenHash); !errors.Is(err, ErrRefreshTokenInvalid) {
+		t.Fatalf("revoked refresh token remains: %v", err)
+	}
+	if _, err := db.GetAccessToken(ctx, digest("access-1"), time.Now().UTC()); err == nil {
+		t.Fatal("refresh-family access token survived revocation")
+	}
+}
+
+func TestExpiredRefreshFamilyCleanupRevokesAccessTokens(t *testing.T) {
+	ctx := context.Background()
+	db, err := OpenSQLite(":memory:")
+	if err != nil { t.Fatal(err) }
+	defer db.Close()
+	access, refresh := seedRefreshPair(t, db)
+	expiredAt := time.Now().UTC().Add(time.Second)
+	if _, err := db.db.ExecContext(ctx,
+		"UPDATE oauth_refresh_tokens SET family_expires_at = ?, expires_at = ? WHERE family_id = ?",
+		expiredAt.Add(-time.Second).Unix(), expiredAt.Add(-time.Second).Unix(), refresh.FamilyID); err != nil { t.Fatal(err) }
+	if err := db.DeleteExpiredRefreshTokenFamilies(ctx, expiredAt); err != nil { t.Fatal(err) }
+	if _, err := db.GetAccessToken(ctx, access.TokenHash, expiredAt); err == nil {
+		t.Fatal("expired refresh-family access token survived cleanup")
+	}
+	if _, err := db.LookupRefreshToken(ctx, refresh.TokenHash); !errors.Is(err, ErrRefreshTokenInvalid) {
+		t.Fatalf("expired refresh family remains: %v", err)
+	}
+}
