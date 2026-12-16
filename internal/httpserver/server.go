@@ -192,7 +192,7 @@ func New(cfg config.Config, deps Dependencies) *http.Server {
 		}
 		setPageHeaders(w)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = fmt.Fprintf(w, consentPage(r.URL.Query().Get("client_id"), r.URL.Query().Get("scope"), pending.ID, csrfCookie.Value))
+		_, _ = io.WriteString(w, consentPage(r.URL.Query().Get("client_id"), r.URL.Query().Get("scope"), pending.ID, csrfCookie.Value))
 	})
 	mux.HandleFunc("POST /oauth/consent", func(w http.ResponseWriter, r *http.Request) {
 		if deps.OAuth == nil || deps.Sessions == nil {
@@ -204,18 +204,23 @@ func New(cfg config.Config, deps Dependencies) *http.Server {
 			http.Error(w, "invalid consent submission", http.StatusBadRequest)
 			return
 		}
+		requestID, requestOK := singleFormValue(r.PostForm, "request_id")
+		csrfToken, csrfOK := singleFormValue(r.PostForm, "csrf_token")
+		decision, decisionOK := singleFormValue(r.PostForm, "decision")
+		if !requestOK || !csrfOK || !decisionOK {
+			http.Error(w, "invalid consent form parameters", http.StatusBadRequest)
+			return
+		}
 		cookie, err := r.Cookie(sessionCookieName(secureCookies))
 		if err != nil {
 			http.Error(w, "sign in before approving access", http.StatusUnauthorized)
 			return
 		}
 		principal, err := deps.Sessions.Get(r.Context(), cookie.Value)
-		if err != nil || !deps.Sessions.VerifyCSRF(principal, r.FormValue("csrf_token")) {
+		if err != nil || !deps.Sessions.VerifyCSRF(principal, csrfToken) {
 			http.Error(w, "invalid session or CSRF token", http.StatusForbidden)
 			return
 		}
-		requestID := r.FormValue("request_id")
-		decision := r.FormValue("decision")
 		if decision != "approve" && decision != "deny" {
 			http.Error(w, "invalid consent decision", http.StatusBadRequest)
 			return
@@ -298,6 +303,14 @@ func currentPrincipal(r *http.Request, sessions *session.Manager, cookieName str
 	return principal, err == nil
 }
 
+
+func singleFormValue(values url.Values, key string) (string, bool) {
+	entries, ok := values[key]
+	if !ok || len(entries) != 1 || entries[0] == "" {
+		return "", false
+	}
+	return entries[0], true
+}
 
 func consentPage(clientID, scope, requestID, csrfToken string) string {
 	return fmt.Sprintf(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Authorize application</title><body><main><h1>Authorize application</h1><p>Application: %s</p><p>Requested permissions: %s</p><form method="post" action="/oauth/consent"><input type="hidden" name="request_id" value="%s"><input type="hidden" name="csrf_token" value="%s"><button name="decision" value="approve" type="submit">Allow</button><button name="decision" value="deny" type="submit">Deny</button></form></main></body></html>`,
