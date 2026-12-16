@@ -91,6 +91,35 @@ func insertRefreshToken(ctx context.Context, tx *sql.Tx, token RefreshToken) err
 	return nil
 }
 
+// LookupRefreshToken loads only non-secret metadata by the supplied digest.
+// Consumed tokens are returned too: the subsequent atomic rotate operation must
+// see them and revoke the family rather than hiding a replay as an unknown token.
+func (s *SQLite) LookupRefreshToken(ctx context.Context, tokenHash []byte) (RefreshToken, error) {
+	if len(tokenHash) != 32 {
+		return RefreshToken{}, ErrRefreshTokenInvalid
+	}
+	var token RefreshToken
+	var createdAt, expiresAt, familyExpiresAt int64
+	var consumedAt sql.NullInt64
+	err := s.db.QueryRowContext(ctx, `SELECT token_hash, family_id, user_id, client_id, scope,
+		created_at, expires_at, family_expires_at, consumed_at
+		FROM oauth_refresh_tokens WHERE token_hash = ?`, tokenHash).Scan(
+		&token.TokenHash, &token.FamilyID, &token.UserID, &token.ClientID,
+		&token.Scope, &createdAt, &expiresAt, &familyExpiresAt, &consumedAt)
+	if err != nil {
+		return RefreshToken{}, ErrRefreshTokenInvalid
+	}
+	token.CreatedAt = time.Unix(createdAt, 0).UTC()
+	token.ExpiresAt = time.Unix(expiresAt, 0).UTC()
+	token.FamilyExpiresAt = time.Unix(familyExpiresAt, 0).UTC()
+	if consumedAt.Valid {
+		consumed := time.Unix(consumedAt.Int64, 0).UTC()
+		token.ConsumedAt = &consumed
+	}
+	token.TokenHash = append([]byte(nil), token.TokenHash...)
+	return token, nil
+}
+
 // CreateTokenPair commits the initial access token and refresh-token family
 // together. Neither raw token is stored.
 func (s *SQLite) CreateTokenPair(ctx context.Context, access AccessToken, refresh RefreshToken) error {
