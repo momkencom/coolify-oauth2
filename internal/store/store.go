@@ -13,7 +13,30 @@ type BrowserSession struct {
 	ExpiresAt   time.Time
 }
 
-// Store persists encrypted upstream credentials and server-side browser sessions.
+// OAuthClient is a registered OAuth client. Redirect URIs and scopes are
+// persisted as JSON arrays and compared exactly during authorization.
+type OAuthClient struct {
+	ClientID     string
+	Name         string
+	RedirectURIs []string
+	Scopes       []string
+	CreatedAt    time.Time
+}
+
+// PendingAuthorization is a validated request bound to one authenticated
+// principal. RequestHash is a SHA-256 digest of an opaque browser-visible ID.
+type PendingAuthorization struct {
+	RequestHash  []byte
+	UserID       string
+	ClientID     string
+	RedirectURI  string
+	State        string
+	PKCEChallenge string
+	Scope        string
+	ExpiresAt    time.Time
+}
+
+// Store persists encrypted upstream credentials, sessions, and OAuth state.
 type Store interface {
 	Ping(ctx context.Context) error
 	SaveCredential(ctx context.Context, userID string, ciphertext []byte) error
@@ -23,5 +46,10 @@ type Store interface {
 	GetSession(ctx context.Context, sessionHash []byte) (BrowserSession, error)
 	DeleteSession(ctx context.Context, sessionHash []byte) error
 	DeleteExpiredSessions(ctx context.Context, now time.Time) error
+	SaveOAuthClient(ctx context.Context, client OAuthClient) error
+	GetOAuthClient(ctx context.Context, clientID string) (OAuthClient, error)
+	CreatePendingAuthorization(ctx context.Context, pending PendingAuthorization) error
+	ConsumePendingAuthorization(ctx context.Context, requestHash []byte, userID string, now time.Time) (PendingAuthorization, error)
+	DeleteExpiredAuthorizations(ctx context.Context, now time.Time) error
 	Close() error
 }
