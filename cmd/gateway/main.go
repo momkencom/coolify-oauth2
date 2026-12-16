@@ -15,6 +15,7 @@ import (
 	"github.com/momkencom/coolify-oauth2/internal/credentials"
 	"github.com/momkencom/coolify-oauth2/internal/httpserver"
 	"github.com/momkencom/coolify-oauth2/internal/store"
+	"github.com/momkencom/coolify-oauth2/internal/session"
 )
 
 func main() {
@@ -40,8 +41,17 @@ func main() {
 		log.Printf("credential service initialization failed: %v", err)
 		os.Exit(1)
 	}
+	sessionManager, err := session.New(db, 12*time.Hour)
+	if err != nil {
+		log.Printf("session manager initialization failed: %v", err)
+		os.Exit(1)
+	}
+	if err := sessionManager.Cleanup(context.Background()); err != nil {
+		log.Printf("expired session cleanup failed: %v", err)
+		os.Exit(1)
+	}
 	server := httpserver.New(cfg, httpserver.Dependencies{
-		Store: db, Credentials: credentialService,
+		Store: db, Credentials: credentialService, Sessions: sessionManager,
 	})
 
 	stopped := make(chan os.Signal, 1)
