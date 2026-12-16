@@ -328,6 +328,7 @@ func New(cfg config.Config, deps Dependencies) *http.Server {
 				writeOAuthTokenError(w, http.StatusBadRequest, "invalid_grant", "refresh token is invalid, expired, or has been reused")
 				return
 			}
+			scope = issued.Scope
 		default:
 			writeOAuthTokenError(w, http.StatusBadRequest, "unsupported_grant_type", "grant type is not supported")
 			return
