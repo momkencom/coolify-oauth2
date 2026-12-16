@@ -14,7 +14,7 @@
 
 - OAuth Authorization Code + PKCE S256 is mandatory.
 - Do not reimplement Coolify MCP tools or bypass Coolify authorization.
-- Remote Coolify origins must use HTTPS; local HTTP is development-only and explicit.
+- Main Coolify upstream is HTTPS-only and fixed to `https://deploy.momken.com/mcp` in every environment.
 - The only upstream is the fixed `https://deploy.momken.com/mcp`; never accept a per-user or client-supplied upstream URL.
 - Every user must connect their own API token on Main Coolify; do not use a shared/global service token.
 - No arbitrary upstream proxy destinations, wildcard redirects, or unbounded metadata fetches.
@@ -118,18 +118,16 @@
 ### Task 5: Coolify upstream validation and MCP Streamable HTTP proxy
 
 **Files:**
-- Create: `internal/coolify/origin.go`
 - Create: `internal/coolify/client.go`
-- Create: `internal/coolify/origin_test.go`
 - Create: `internal/mcpproxy/handler.go`
 - Create: `internal/mcpproxy/handler_test.go`
 
 **Interfaces:**
-- `coolify.ValidateOrigin(ctx context.Context, rawURL string, allowLocalHTTP bool) (*url.URL, error)` validates scheme, host, DNS results, and forbidden address ranges.
-- `coolify.ValidateToken(ctx context.Context, origin *url.URL, token string) error` performs a bounded authenticated validation request against the configured Coolify instance.
+- `coolify.MainMCPURL` comes only from startup-validated configuration; no handler accepts an upstream URL from a user or MCP client.
+- `coolify.ValidateToken(ctx context.Context, token string) error` performs a bounded authenticated validation request against the fixed Main Coolify MCP endpoint.
 - `mcpproxy.Handler(store Store, upstream Upstream) http.Handler` authenticates the gateway bearer token, loads that user's credential, and proxies the MCP request.
 
-- [ ] Write tests for loopback policy, private/link-local/multicast IPs, DNS rebinding defenses, redirect blocking, upstream token validation, cross-user isolation, request cancellation, response streaming, status/header preservation, and secret redaction.
+- [ ] Write tests for fixed-origin enforcement, private/link-local/multicast IPs, DNS rebinding defenses, redirect blocking, per-user upstream token validation, cross-user isolation, request cancellation, response streaming, status/header preservation, and secret redaction.
 - [ ] Run tests and confirm failure.
 - [ ] Implement safe outbound transport and streaming proxy without accepting caller-controlled upstream Authorization headers.
 - [ ] Run targeted tests and confirm pass.
@@ -160,6 +158,6 @@
 
 - Run the full test suite with race detection.
 - Exercise a complete OAuth PKCE flow with a test Coolify MCP server.
-- Exercise a real Development Coolify MCP request using a least-privilege test token.
+- Exercise a real Main Coolify MCP request at `https://deploy.momken.com/mcp` using a least-privilege per-user test token.
 - Verify revocation, disconnect, SSRF defenses, and cross-user isolation.
 - Produce a verification report. Do not change DNS, existing services, or production routing without separate explicit approval.
