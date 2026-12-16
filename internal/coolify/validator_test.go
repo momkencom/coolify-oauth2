@@ -30,7 +30,7 @@ func TestValidatorAcceptsSuccessfulMCPInitialize(t *testing.T) {
 func TestValidatorRejectsUnauthorizedToken(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "unauthorized", http.StatusUnauthorized) }))
 	defer srv.Close()
-	v := NewValidator(srv.URL+"/mcp", srv.Client())
+	v := newValidator(srv.URL+"/mcp", srv.Client())
 	if err := v.ValidateToken(context.Background(), "bad-token"); err == nil { t.Fatal("ValidateToken accepted unauthorized token") }
 }
 
@@ -48,6 +48,26 @@ func TestValidatorRejectsRedirect(t *testing.T) {
 	defer source.Close()
 	v := newValidator(source.URL+"/mcp", &http.Client{Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }})
 	if err := v.ValidateToken(context.Background(), "token"); err == nil { t.Fatal("ValidateToken accepted redirect") }
+}
+
+func TestValidatorAcceptsServerSentEventInitialize(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("event: message\\ndata: {\\"jsonrpc\\":\\"2.0\\",\\"id\\":\\"token-validation\\",\\"result\\":{}}\\n\\n"))
+	}))
+	defer srv.Close()
+	v := newValidator(srv.URL+"/mcp", srv.Client())
+	if err := v.ValidateToken(context.Background(), "token"); err != nil { t.Fatalf("ValidateToken() error = %v", err) }
+}
+
+func TestValidatorRejectsOversizedResponse(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(strings.Repeat("x", (1<<20)+1)))
+	}))
+	defer srv.Close()
+	v := newValidator(srv.URL+"/mcp", srv.Client())
+	if err := v.ValidateToken(context.Background(), "token"); err == nil { t.Fatal("ValidateToken accepted oversized response") }
 }
 
 func TestValidatorRejectsInvalidTokenInput(t *testing.T) {
