@@ -51,6 +51,19 @@ func OpenSQLite(path string) (*SQLite, error) {
 		updated_at INTEGER NOT NULL
 	)`
 	if _, err := db.ExecContext(ctx, schema); err != nil { return fail(fmt.Errorf("create credential schema: %w", err)) }
+
+	const sessionSchema = "CREATE TABLE IF NOT EXISTS browser_sessions (" +
+		"session_hash BLOB PRIMARY KEY NOT NULL CHECK(length(session_hash) = 32)," +
+		"user_id TEXT NOT NULL CHECK(length(user_id) BETWEEN 1 AND 256)," +
+		"csrf_hash BLOB NOT NULL CHECK(length(csrf_hash) = 32)," +
+		"expires_at INTEGER NOT NULL)"
+	if _, err := db.ExecContext(ctx, sessionSchema); err != nil { return fail(fmt.Errorf("create browser session schema: %w", err)) }
+	if _, err := db.ExecContext(ctx, "CREATE INDEX IF NOT EXISTS browser_sessions_expiry_idx ON browser_sessions(expires_at)"); err != nil {
+		return fail(fmt.Errorf("index browser session expiry: %w", err))
+	}
+if err := initializeOAuthSchema(ctx, db); err != nil {
+		return fail(err)
+	}
 	if path != ":memory:" {
 		if err := os.Chmod(path, 0o600); err != nil { return fail(fmt.Errorf("secure SQLite database permissions: %w", err)) }
 	}
@@ -87,3 +100,46 @@ func (s *SQLite) DeleteCredential(ctx context.Context, userID string) error {
 }
 
 func (s *SQLite) Close() error { return s.db.Close() }
+
+func (s *SQLite) CreateSession(ctx context.Context, session BrowserSession) error {
+	if len(session.SessionHash) != 32 || len(session.CSRFHash) != 32 {
+		return errors.New("session and CSRF digests must be 32 bytes")
+	}
+	if strings.TrimSpace(session.UserID) == "" || len(session.UserID) > 256 {
+		return errors.New("valid session user ID is required")
+	}
+	if session.ExpiresAt.IsZero() { return errors.New("session expiry is required") }
+	_, err := s.db.ExecContext(ctx, "INSERT INTO browser_sessions(session_hash, user_id, csrf_hash, expires_at) VALUES(?, ?, ?, ?)",
+		append([]byte(nil), session.SessionHash...), session.UserID,
+		append([]byte(nil), session.CSRFHash...), session.ExpiresAt.UTC().Unix())
+	if err != nil { return fmt.Errorf("create browser session: %w", err) }
+	return nil
+}
+
+func (s *SQLite) GetSession(ctx context.Context, sessionHash []byte) (BrowserSession, error) {
+	if len(sessionHash) != 32 { return BrowserSession{}, errors.New("valid session digest is required") }
+	var session BrowserSession
+	var expiresAt int64
+	err := s.db.QueryRowContext(ctx, "SELECT session_hash, user_id, csrf_hash, expires_at FROM browser_sessions WHERE session_hash = ?", sessionHash).Scan(
+		&session.SessionHash, &session.UserID, &session.CSRFHash, &expiresAt)
+	if err != nil { return BrowserSession{}, err }
+	session.ExpiresAt = time.Unix(expiresAt, 0).UTC()
+	session.SessionHash = append([]byte(nil), session.SessionHash...)
+	session.CSRFHash = append([]byte(nil), session.CSRFHash...)
+	return session, nil
+}
+
+func (s *SQLite) DeleteSession(ctx context.Context, sessionHash []byte) error {
+	if len(sessionHash) != 32 { return errors.New("valid session digest is required") }
+	if _, err := s.db.ExecContext(ctx, "DELETE FROM browser_sessions WHERE session_hash = ?", sessionHash); err != nil {
+		return fmt.Errorf("delete browser session: %w", err)
+	}
+	return nil
+}
+
+func (s *SQLite) DeleteExpiredSessions(ctx context.Context, now time.Time) error {
+	if _, err := s.db.ExecContext(ctx, "DELETE FROM browser_sessions WHERE expires_at <= ?", now.UTC().Unix()); err != nil {
+		return fmt.Errorf("delete expired browser sessions: %w", err)
+	}
+	return nil
+}

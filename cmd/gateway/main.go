@@ -14,7 +14,9 @@ import (
 	"github.com/momkencom/coolify-oauth2/internal/coolify"
 	"github.com/momkencom/coolify-oauth2/internal/credentials"
 	"github.com/momkencom/coolify-oauth2/internal/httpserver"
+	"github.com/momkencom/coolify-oauth2/internal/oauth"
 	"github.com/momkencom/coolify-oauth2/internal/store"
+	"github.com/momkencom/coolify-oauth2/internal/session"
 )
 
 func main() {
@@ -40,8 +42,32 @@ func main() {
 		log.Printf("credential service initialization failed: %v", err)
 		os.Exit(1)
 	}
+	sessionManager, err := session.New(db, 12*time.Hour)
+	if err != nil {
+		log.Printf("session manager initialization failed: %v", err)
+		os.Exit(1)
+	}
+	cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	if err := sessionManager.Cleanup(cleanupCtx); err != nil {
+		cleanupCancel()
+		log.Printf("expired session cleanup failed: %v", err)
+		os.Exit(1)
+	}
+	cleanupCancel()
+	oauthRegistry, err := oauth.NewRegistry(db)
+	if err != nil {
+		log.Printf("OAuth registry initialization failed: %v", err)
+		os.Exit(1)
+	}
+	cleanupCtx, cleanupCancel = context.WithTimeout(context.Background(), 5*time.Second)
+	if err := oauthRegistry.Cleanup(cleanupCtx); err != nil {
+		cleanupCancel()
+		log.Printf("expired OAuth state cleanup failed: %v", err)
+		os.Exit(1)
+	}
+	cleanupCancel()
 	server := httpserver.New(cfg, httpserver.Dependencies{
-		Store: db, Credentials: credentialService,
+		Store: db, Credentials: credentialService, Sessions: sessionManager, OAuth: oauthRegistry,
 	})
 
 	stopped := make(chan os.Signal, 1)
