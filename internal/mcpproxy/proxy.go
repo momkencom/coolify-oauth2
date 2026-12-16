@@ -2,6 +2,7 @@ package mcpproxy
 
 import (
 	"errors"
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -60,14 +61,19 @@ func New(tokens TokenAuthenticator, credentials CredentialProvider) (*Proxy, err
 
 func newProxy(upstream string, tokens TokenAuthenticator, credentials CredentialProvider, client *http.Client) (*Proxy, error) {
 	u, err := url.Parse(upstream)
-	if err != nil || u.Scheme != "https" || u.Host != "deploy.momken.com" || u.Path != "/mcp" ||
-		u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
-		return nil, errors.New("MCP proxy upstream must be the fixed Main Coolify MCP endpoint")
+	if err != nil || u.Path != "/mcp" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
+		return nil, errors.New("invalid MCP proxy upstream")
+	}
+	isMain := u.Scheme == "https" && u.Host == "deploy.momken.com"
+	ip := net.ParseIP(u.Hostname())
+	isLoopbackTest := u.Scheme == "http" && ip != nil && ip.IsLoopback()
+	if !isMain && !isLoopbackTest {
+		return nil, errors.New("MCP proxy upstream must be Main Coolify")
 	}
 	if tokens == nil || credentials == nil || client == nil {
 		return nil, errors.New("MCP proxy dependencies are required")
 	}
-	return &Proxy{upstream: mainCoolifyMCPURL, tokens: tokens, credentials: credentials, client: client}, nil
+	return &Proxy{upstream: u.String(), tokens: tokens, credentials: credentials, client: client}, nil
 }
 
 func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +120,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "MCP request body is too large", http.StatusRequestEntityTooLarge)
 			return
 		}
-		body = strings.NewReader(string(payload))
+		body = bytes.NewReader(payload)
 	}
 	if r.Method != http.MethodDelete && !acceptsMCPResponse(r.Header.Get("Accept")) {
 		http.Error(w, "MCP requests must accept application/json and text/event-stream", http.StatusNotAcceptable)
