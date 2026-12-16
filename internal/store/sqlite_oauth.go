@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -161,8 +162,8 @@ func (s *SQLite) CreateAuthorizationCode(ctx context.Context, code Authorization
 }
 
 // ConsumeAuthorizationCode atomically checks client/redirect binding and deletes the code.
-func (s *SQLite) ConsumeAuthorizationCode(ctx context.Context, codeHash []byte, clientID, redirectURI string, now time.Time) (AuthorizationCode, error) {
-	if len(codeHash) != 32 || strings.TrimSpace(clientID) == "" || redirectURI == "" {
+func (s *SQLite) ConsumeAuthorizationCode(ctx context.Context, codeHash []byte, clientID, redirectURI, pkceChallenge string, now time.Time) (AuthorizationCode, error) {
+	if len(codeHash) != 32 || strings.TrimSpace(clientID) == "" || redirectURI == "" || len(pkceChallenge) != 43 {
 		return AuthorizationCode{}, errors.New("invalid authorization code lookup")
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -176,7 +177,8 @@ func (s *SQLite) ConsumeAuthorizationCode(ctx context.Context, codeHash []byte, 
 		&code.PKCEChallenge, &code.Scope, &expiresAt)
 	if err != nil { return AuthorizationCode{}, errors.New("authorization code is invalid or already used") }
 	code.ExpiresAt = time.Unix(expiresAt, 0).UTC()
-	if code.ClientID != clientID || code.RedirectURI != redirectURI || !now.UTC().Before(code.ExpiresAt) {
+	if code.ClientID != clientID || code.RedirectURI != redirectURI || !now.UTC().Before(code.ExpiresAt) ||
+		 subtle.ConstantTimeCompare([]byte(code.PKCEChallenge), []byte(pkceChallenge)) != 1 {
 		return AuthorizationCode{}, errors.New("authorization code is expired or binding does not match")
 	}
 	result, err := tx.ExecContext(ctx, "DELETE FROM authorization_codes WHERE code_hash = ?", codeHash)
