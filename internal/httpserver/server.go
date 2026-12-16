@@ -163,7 +163,7 @@ func New(cfg config.Config, deps Dependencies) *http.Server {
 			return
 		}
 		principal, err := deps.Sessions.Get(r.Context(), cookie.Value)
-		if err != nil || !deps.Sessions.VerifyCSRF(principal, r.FormValue("csrf_token")) {
+		if err != nil || !deps.Sessions.VerifyCSRF(principal, csrfToken) {
 			http.Error(w, "invalid session or CSRF token", http.StatusForbidden)
 			return
 		}
@@ -297,6 +297,7 @@ func New(cfg config.Config, deps Dependencies) *http.Server {
 
 		var issued oauth.IssuedTokenPair
 		var scope string
+		var err error
 		switch grantType {
 		case "authorization_code":
 			code, codeOK := singleFormValue(r.PostForm, "code")
