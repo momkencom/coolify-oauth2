@@ -5,8 +5,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"strings"
-
-	"github.com/momkencom/coolify-oauth2/internal/store"
 )
 
 // RevokeAccessToken applies RFC 7009-style idempotent revocation for a public
@@ -40,4 +38,3 @@ func (r *Registry) RevokePrincipal(ctx context.Context, userID string) error {
 	return revoker.DeletePrincipalData(ctx, userID)
 }
 
-var _ = store.AccessToken{}
