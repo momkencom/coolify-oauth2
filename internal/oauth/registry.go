@@ -1,7 +1,8 @@
 package oauth
 
 import (
-	"context"\n\t"crypto/sha256"
+	"context"
+\t"crypto/sha256"
 	"errors"
 	"net/url"
 	"strings"
@@ -89,7 +90,8 @@ func (r *Registry) Begin(ctx context.Context, userID string, values url.Values) 
 // processed. Callers must not issue an authorization code until explicit consent.
 func (r *Registry) Consume(ctx context.Context, requestID, userID string) (store.PendingAuthorization, error) {
 	if requestID == "" || len(requestID) > 128 { return store.PendingAuthorization{}, errors.New("invalid pending request ID") }
-	sum := sha256.Sum256([]byte(requestID))\n\thash := sum[:]
+	sum := sha256.Sum256([]byte(requestID))
+\thash := sum[:]
 	return r.store.ConsumePendingAuthorization(ctx, hash, userID, r.now())
 }
 
