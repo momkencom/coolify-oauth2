@@ -17,11 +17,11 @@ const (
 )
 
 type IssuedTokenPair struct {
-	AccessToken        string
-	RefreshToken       string
-	AccessExpiresAt    time.Time
-	RefreshExpiresAt   time.Time
-	Scope              string
+	AccessToken      string
+	RefreshToken     string
+	AccessExpiresAt  time.Time
+	RefreshExpiresAt time.Time
+	Scope            string
 }
 
 type refreshTokenStore interface {
@@ -42,16 +42,24 @@ func (r *Registry) IssueTokenPair(ctx context.Context, authorization store.Autho
 	}
 	now := r.now().UTC()
 	_, familySeed, err := GenerateToken()
-	if err != nil { return IssuedTokenPair{}, errors.New("generate refresh-token family ID") }
+	if err != nil {
+		return IssuedTokenPair{}, errors.New("generate refresh-token family ID")
+	}
 	familyID := hex.EncodeToString(familySeed)
 	accessPlain, accessHash, err := GenerateToken()
-	if err != nil { return IssuedTokenPair{}, errors.New("generate OAuth access token") }
+	if err != nil {
+		return IssuedTokenPair{}, errors.New("generate OAuth access token")
+	}
 	refreshPlain, refreshHash, err := GenerateToken()
-	if err != nil { return IssuedTokenPair{}, errors.New("generate OAuth refresh token") }
+	if err != nil {
+		return IssuedTokenPair{}, errors.New("generate OAuth refresh token")
+	}
 	accessExpiry := now.Add(AccessTokenTTL)
 	familyExpiry := now.Add(RefreshTokenFamilyTTL)
 	refreshExpiry := now.Add(RefreshTokenTTL)
-	if refreshExpiry.After(familyExpiry) { refreshExpiry = familyExpiry }
+	if refreshExpiry.After(familyExpiry) {
+		refreshExpiry = familyExpiry
+	}
 	access := store.AccessToken{TokenHash: accessHash, UserID: authorization.UserID,
 		ClientID: authorization.ClientID, Scope: authorization.Scope, CreatedAt: now, ExpiresAt: accessExpiry}
 	refresh := store.RefreshToken{TokenHash: refreshHash, FamilyID: familyID,
@@ -64,8 +72,9 @@ func (r *Registry) IssueTokenPair(ctx context.Context, authorization store.Autho
 		AccessExpiresAt: accessExpiry, RefreshExpiresAt: refreshExpiry, Scope: authorization.Scope}, nil
 }
 
-// RotateRefreshToken rotates one opaque refresh token. A concurrent or later
-// replay is handled by storage as a family-wide revocation.
+// RotateRefreshToken rotates one opaque refresh token. All expiry and replay
+// decisions are finalized by the atomic storage operation: consumed-token
+// replay must still revoke its family after that token's individual expiry.
 func (r *Registry) RotateRefreshToken(ctx context.Context, plain, clientID string) (IssuedTokenPair, error) {
 	if plain == "" || len(plain) > 256 || strings.ContainsAny(plain, "\r\n ") {
 		return IssuedTokenPair{}, store.ErrRefreshTokenInvalid
@@ -76,21 +85,30 @@ func (r *Registry) RotateRefreshToken(ctx context.Context, plain, clientID strin
 	}
 	oldHash := sha256.Sum256([]byte(plain))
 	current, err := storage.LookupRefreshToken(ctx, oldHash[:])
-	if err != nil { return IssuedTokenPair{}, err }
+	if err != nil {
+		return IssuedTokenPair{}, err
+	}
 	if strings.TrimSpace(clientID) == "" || current.ClientID != clientID {
 		return IssuedTokenPair{}, store.ErrRefreshTokenInvalid
 	}
 	now := r.now().UTC()
-	if !now.Before(current.ExpiresAt) || !now.Before(current.FamilyExpiresAt) {
-		return IssuedTokenPair{}, store.ErrRefreshTokenInvalid
-	}
+	// Do not reject expiry here. The store checks consumed state before expiry
+	// in one transaction, so an expired consumed token is still recognized as
+	// replay and revokes its family. An unconsumed expired token is rejected
+	// and its expired family is cleaned up by that same storage operation.
 	accessPlain, accessHash, err := GenerateToken()
-	if err != nil { return IssuedTokenPair{}, errors.New("generate OAuth access token") }
+	if err != nil {
+		return IssuedTokenPair{}, errors.New("generate OAuth access token")
+	}
 	refreshPlain, refreshHash, err := GenerateToken()
-	if err != nil { return IssuedTokenPair{}, errors.New("generate OAuth refresh token") }
+	if err != nil {
+		return IssuedTokenPair{}, errors.New("generate OAuth refresh token")
+	}
 	accessExpiry := now.Add(AccessTokenTTL)
 	refreshExpiry := now.Add(RefreshTokenTTL)
-	if refreshExpiry.After(current.FamilyExpiresAt) { refreshExpiry = current.FamilyExpiresAt }
+	if refreshExpiry.After(current.FamilyExpiresAt) {
+		refreshExpiry = current.FamilyExpiresAt
+	}
 	access := store.AccessToken{TokenHash: accessHash, UserID: current.UserID,
 		ClientID: current.ClientID, Scope: current.Scope, CreatedAt: now, ExpiresAt: accessExpiry}
 	replacement := store.RefreshToken{TokenHash: refreshHash, FamilyID: current.FamilyID,
