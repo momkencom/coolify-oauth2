@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"github.com/momkencom/coolify-oauth2/internal/config"
+	"github.com/momkencom/coolify-oauth2/internal/credentials"
 	"github.com/momkencom/coolify-oauth2/internal/httpserver"
+	"github.com/momkencom/coolify-oauth2/internal/store"
 )
 
 func main() {
@@ -20,9 +22,30 @@ func main() {
 		log.Printf("configuration error: %v", err)
 		os.Exit(1)
 	}
-	server := httpserver.New(cfg, httpserver.Dependencies{})
+
+	db, err := store.OpenSQLite(cfg.DatabasePath)
+	if err != nil {
+		log.Printf("credential store initialization failed: %v", err)
+		os.Exit(1)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			log.Printf("credential store close failed: %v", err)
+		}
+	}()
+
+	credentialService, err := credentials.New(db, cfg.EncryptionKey)
+	if err != nil {
+		log.Printf("credential service initialization failed: %v", err)
+		os.Exit(1)
+	}
+	server := httpserver.New(cfg, httpserver.Dependencies{
+		Store: db, Credentials: credentialService,
+	})
+
 	stopped := make(chan os.Signal, 1)
 	signal.Notify(stopped, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(stopped)
 	go func() {
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Printf("HTTP server failed: %v", err)
