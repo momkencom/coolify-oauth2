@@ -324,6 +324,70 @@ func New(cfg config.Config, deps Dependencies) *http.Server {
 		}{AccessToken: issued.Token, TokenType: "Bearer", ExpiresIn: expiresIn, Scope: authorization.Scope})
 	})
 
+
+	mux.HandleFunc("POST /oauth/revoke", func(w http.ResponseWriter, r *http.Request) {
+		if deps.OAuth == nil {
+			writeOAuthTokenError(w, http.StatusServiceUnavailable, "server_error", "OAuth revocation is unavailable")
+			return
+		}
+		mediaType, _, mediaErr := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if mediaErr != nil || mediaType != "application/x-www-form-urlencoded" {
+			writeOAuthTokenError(w, http.StatusBadRequest, "invalid_request", "revocation requests must use application/x-www-form-urlencoded")
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+		if err := r.ParseForm(); err != nil {
+			writeOAuthTokenError(w, http.StatusBadRequest, "invalid_request", "invalid revocation request")
+			return
+		}
+		token, tokenOK := singleFormValue(r.PostForm, "token")
+		clientID, clientOK := singleFormValue(r.PostForm, "client_id")
+		if !tokenOK || !clientOK {
+			writeOAuthTokenError(w, http.StatusBadRequest, "invalid_request", "token and client_id are required")
+			return
+		}
+		if err := deps.OAuth.RevokeAccessToken(r.Context(), token, clientID); err != nil {
+			// RFC 7009 deliberately returns success for unknown or already-revoked tokens.
+			if strings.Contains(err.Error(), "not registered") {
+				writeOAuthTokenError(w, http.StatusUnauthorized, "invalid_client", "OAuth client is not registered")
+				return
+			}
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Pragma", "no-cache")
+		w.WriteHeader(http.StatusOK)
+	})
+
+	mux.HandleFunc("POST /disconnect", func(w http.ResponseWriter, r *http.Request) {
+		if deps.Sessions == nil || deps.Credentials == nil {
+			http.Error(w, "disconnect is unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, "invalid disconnect request", http.StatusBadRequest)
+			return
+		}
+		cookie, err := r.Cookie(sessionCookieName(secureCookies))
+		if err != nil {
+			http.Error(w, "sign in before disconnecting", http.StatusUnauthorized)
+			return
+		}
+		principal, err := deps.Sessions.Get(r.Context(), cookie.Value)
+		if err != nil || !deps.Sessions.VerifyCSRF(principal, r.FormValue("csrf_token")) {
+			http.Error(w, "invalid session or CSRF token", http.StatusForbidden)
+			return
+		}
+		if err := deps.Credentials.Disconnect(r.Context(), principal.UserID); err != nil {
+			http.Error(w, "unable to disconnect Coolify account", http.StatusInternalServerError)
+			return
+		}
+		clearCookie(w, sessionCookieName(secureCookies), secureCookies)
+		clearCookie(w, csrfCookieName(secureCookies), secureCookies)
+		w.Header().Set("Cache-Control", "no-store")
+		http.Redirect(w, r, "/connect", http.StatusSeeOther)
+	})
+
 	return &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           securityHeaders(mux),
