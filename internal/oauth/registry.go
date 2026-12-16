@@ -36,9 +36,8 @@ func NewRegistry(storage ClientStore) (*Registry, error) {
 	return &Registry{store: storage, now: time.Now}, nil
 }
 
-// Register provisions a confidential server-side client record. Client secret
-// handling is deliberately not implied; this milestone registers public clients
-// and requires PKCE for every authorization request.
+// Register provisions a server-side OAuth client record. This milestone supports
+// public clients and requires PKCE for every authorization request.
 func (r *Registry) Register(ctx context.Context, client store.OAuthClient) error {
 	if strings.TrimSpace(client.ClientID) == "" || strings.TrimSpace(client.Name) == "" ||
 		len(client.RedirectURIs) == 0 || len(client.RedirectURIs) > 32 || len(client.Scopes) > 64 {
